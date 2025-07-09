@@ -1,105 +1,163 @@
-// Ne.frag - Gaseous element
+// Ne.frag - GODLIKE Neon Plasma Shader
 precision highp float;
 
 // Uniforms
-uniform vec3 lightDirection;
 uniform float time;
-
-// Element-specific color
-const vec3 baseColor = vec3(1.0000, 0.4118, 0.7059);
+uniform vec3 uCameraPos;
+uniform vec3 uLightDirection;
+uniform float uAtomicNumber;  // 10 for Neon
 
 // Varyings
 varying vec3 vNormal;
 varying vec3 vWorldPosition;
 varying vec3 vViewDirection;
 
-// Noise function for gas swirls
-float hash(vec3 p) {
+// ===== ADVANCED NOISE FUNCTIONS =====
+
+// Hash function for noise
+vec3 hash33(vec3 p) {
     p = fract(p * vec3(0.1031, 0.1030, 0.0973));
-    p += dot(p, p.yzx + 19.19);
-    return fract((p.x + p.y) * p.z);
+    p += dot(p, p.yxz + 33.33);
+    return fract((p.xxy + p.yxx) * p.zyx);
 }
 
-float noise(vec3 p) {
-    vec3 i = floor(p);
-    vec3 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
+// 3D Simplex Noise
+float snoise(vec3 v) {
+    const vec3 C = vec3(1.0/6.0, 1.0/3.0, 2.0/3.0);
     
-    return mix(
-        mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x),
-            mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x),
-            f.y),
-        mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
-            mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x),
-            f.y),
-        f.z
-    );
+    // First corner
+    vec3 i = floor(v + dot(v, C.yyy));
+    vec3 x0 = v - i + dot(i, C.xxx);
+    
+    // Other corners
+    vec3 g = step(x0.yzx, x0.xyz);
+    vec3 l = 1.0 - g;
+    vec3 i1 = min(g.xyz, l.zxy);
+    vec3 i2 = max(g.xyz, l.zxy);
+    
+    vec3 x1 = x0 - i1 + C.xxx;
+    vec3 x2 = x0 - i2 + C.yyy;
+    vec3 x3 = x0 - 0.5;
+    
+    // Permutations
+    i = mod289(i); // Avoid truncation effects
+    vec4 p = permute(permute(permute(
+             i.z + vec4(0.0, i1.z, i2.z, 1.0))
+           + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+           + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+    
+    // Gradients: 7x7 points over a square, mapped onto an octahedron.
+    vec3 ip = vec3(1.0/294.0, 1.0/49.0, 1.0/7.0);
+    vec4 p0 = grad4(ip.x, p_);
+    vec4 p1 = grad4(ip.y, p_ + 7.0*ip.x);
+    vec4 p2 = grad4(ip.z, p_ + 7.0*ip.y);
+    vec4 p3 = grad4(ip.w, p_ + 7.0*ip.z);
+    
+    // Mix final noise value
+    vec4 m = max(0.6 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
+    m = m * m;
+    return 42.0 * dot(m*m, vec4(dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3)));
 }
 
-float fbm(vec3 p) {
-    float value = 0.0;
-    float amplitude = 0.5;
+// Fractional Brownian Motion
+float fbm(vec3 p, int octaves, float persistence) {
+    float total = 0.0;
     float frequency = 1.0;
-    for (int i = 0; i < 4; ++i) {
-        value += amplitude * noise(p * frequency);
+    float amplitude = 1.0;
+    float maxValue = 0.0;
+    
+    for(int i = 0; i < octaves; i++) {
+        total += snoise(p * frequency) * amplitude;
+        maxValue += amplitude;
+        amplitude *= persistence;
         frequency *= 2.0;
-        amplitude *= 0.5;
     }
-    return value;
+    
+    return total / maxValue;
+}
+
+// Plasma effect for neon glow
+vec3 plasmaEffect(vec3 p, float time, vec3 normal) {
+    // Base noise for plasma
+    float n1 = fbm(p * 2.0 + time * 0.3, 4, 0.5);
+    float n2 = fbm(p * 4.0 - time * 0.2, 4, 0.5);
+    float n3 = fbm(p * 8.0 + time * 0.1, 4, 0.5);
+    
+    // Create flowing plasma patterns
+    float plasma = sin((p.x + n1) * 5.0 + time) * 
+                  sin((p.y + n2) * 7.0 + time * 1.3) * 
+                  sin((p.z + n3) * 6.0 + time * 0.7);
+    
+    // Neon colors - characteristic orange-red of neon signs
+    vec3 neonColor1 = vec3(1.0, 0.2, 0.1);  // Bright red
+    vec3 neonColor2 = vec3(1.0, 0.6, 0.1);  // Orange
+    
+    // Animate color shift
+    float colorShift = 0.5 + 0.5 * sin(time * 0.5);
+    vec3 neonColor = mix(neonColor1, neonColor2, colorShift);
+    
+    // Add some blue-purple for excited state
+    vec3 excitedColor = vec3(0.8, 0.2, 1.0);
+    float excited = pow(n3, 3.0) * (0.5 + 0.5 * sin(time * 2.0));
+    
+    return mix(neonColor, excitedColor, excited * 0.3) * (1.0 + plasma * 0.5);
+}
+
+// Electric discharge effect
+vec3 electricEffect(vec3 p, float time, vec3 viewDir) {
+    // Create jagged lightning-like patterns
+    float t = time * 0.5;
+    float n1 = fbm(p * 10.0 + t, 3, 0.7);
+    float n2 = fbm(p * 20.0 - t * 1.3, 3, 0.7);
+    
+    // Create branching patterns
+    float discharge = pow(abs(n1 - n2), 5.0) * 10.0;
+    discharge = smoothstep(0.7, 1.0, discharge);
+    
+    // Blue-white color for electric discharge
+    return vec3(0.7, 0.8, 1.0) * discharge * 2.0;
 }
 
 void main() {
-    vec3 normal = normalize(vNormal);
-    vec3 viewDir = normalize(vViewDirection);
+    // Normalized vectors
+    vec3 N = normalize(vNormal);
+    vec3 V = normalize(vViewDirection);
+    vec3 L = normalize(uLightDirection);
     
-    // Moving gas effect using noise
-    float noiseTime = time * 0.1; // Slow movement
+    // ===== PLASMA EFFECT =====
+    vec3 plasma = plasmaEffect(vWorldPosition * 0.5, time, N);
     
-    // Multi-layered swirling with different speeds and scales
-    vec3 noiseCoord1 = vWorldPosition * 0.15 + vec3(0.0, noiseTime * 0.7, noiseTime);
-    vec3 noiseCoord2 = vWorldPosition * 0.3 + vec3(noiseTime * 0.5, 0.0, noiseTime * 0.3);
-    float noiseValue1 = fbm(noiseCoord1);
-    float noiseValue2 = fbm(noiseCoord2);
+    // ===== ELECTRIC DISCHARGE =====
+    vec3 electricity = electricEffect(vWorldPosition * 2.0, time, V);
     
-    // Combine noise layers for more complex swirling
-    float combinedNoise = mix(noiseValue1, noiseValue2, 0.5 + sin(noiseTime) * 0.2);
+    // ===== GLOW AND BLOOM =====
+    // Base glow
+    float glow = pow(1.0 - abs(dot(N, V)), 2.0);
+    vec3 glowColor = mix(
+        vec3(1.0, 0.4, 0.2),  // Warm orange
+        vec3(1.0, 0.8, 0.9),  // Pinkish white
+        smoothstep(0.3, 0.7, glow)
+    );
     
-    // Add vortex-like structures
-    float vortex = fbm(noiseCoord1 * 2.0 + vec3(combinedNoise * 1.8));
+    // Inner core - bright and intense
+    float dist = length(vWorldPosition);
+    float core = smoothstep(0.7, 0.3, dist) * 2.0;
     
-    // Density variation - denser in some areas, thinner in others
-    float densityVar = fbm(vWorldPosition * 0.4 - vec3(0.0, noiseTime * 0.2, 0.0));
+    // ===== FINAL COLOR COMPOSITION =====
+    vec3 finalColor = plasma * 2.0 + 
+                     electricity * 1.5 + 
+                     glowColor * glow * 0.5;
     
-    // Internal glow that changes with the noise
-    vec3 innerColor = baseColor * (1.0 + 0.4 * sin(time * 0.2)); // Subtle pulsing
-    vec3 innerGlow = mix(baseColor, innerColor, combinedNoise) * mix(0.8, 1.5, vortex);
+    // Add core intensity
+    finalColor += vec3(1.0, 0.9, 0.7) * core * 0.5;
     
-    // Fresnel effect for edge glow - make it dependent on density
-    float fresnelPower = mix(1.5, 3.0, densityVar);
-    float fresnel = pow(1.0 - max(dot(viewDir, normal), 0.0), fresnelPower);
-    vec3 fresnelColor = baseColor * 1.3; // Brighter at edges
+    // Alpha based on view angle and distance
+    float alpha = mix(0.4, 0.9, glow * 0.5 + 0.5);
+    alpha = clamp(alpha, 0.3, 0.95);
     
-    // Light interaction
-    vec3 lightDir = normalize(lightDirection);
-    float diffuse = max(dot(normal, lightDir), 0.0) * 0.6;
-    float backLight = max(dot(normal, -lightDir), 0.0) * 0.2; // Light passing through gas
-    vec3 ambientLight = baseColor * 0.2;
-    
-    // Combine effects
-    vec3 finalColor = 
-        ambientLight + 
-        (baseColor * diffuse * 0.5) +  // Diffuse is subtle
-        (baseColor * backLight) +      // Backlighting for translucency
-        (innerGlow * (0.6 + vortex * 0.5)) +  // Inner glow varies with noise
-        (fresnelColor * fresnel * 0.8);  // Edge highlighting
-    
-    // Dynamic alpha based on density, noise, viewing angle and position
-    float alphaBase = mix(0.65, 0.9, densityVar);
-    float alphaViewDependent = mix(alphaBase, alphaBase * 1.2, fresnel);
-    float alphaNoise = mix(alphaViewDependent, alphaViewDependent * 0.8, vortex);
-    
-    // Final alpha with subtle pulsing
-    float alpha = alphaNoise * (0.9 + 0.1 * sin(time * 0.3 + vWorldPosition.y));
+    // Apply HDR and tone mapping
+    finalColor = finalColor / (finalColor + vec3(1.0));
+    finalColor = pow(finalColor, vec3(1.0/2.2));  // Gamma correction
     
     gl_FragColor = vec4(finalColor, alpha);
 }

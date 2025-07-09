@@ -59,7 +59,7 @@ let workerStuckTimeout = 30000; // 30 seconds timeout for stuck workers
 // --- Initialization ---
 export function initIsolatedWorkerPool(onResult: PositionResultCallback): boolean {
     if (isInitialized) {
-        console.warn("IsolatedWorkerPool already initialized.");
+        // console.warn("IsolatedWorkerPool already initialized."); // Removed to reduce log noise
         return true;
     }
     console.log(`Initializing IsolatedWorkerPool with ${NUM_ISOLATED_WORKERS} workers...`);
@@ -559,4 +559,4 @@ export function getWorkerPoolStats() {
         idleWorkers: workerUtilization.filter(u => u === 0).length,
         activeWorkers: workerUtilization.filter(u => u > 0).length
     };
-} 
+}

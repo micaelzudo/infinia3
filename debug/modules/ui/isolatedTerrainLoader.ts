@@ -327,6 +327,7 @@ export class IsolatedTerrainLoader {
             let material: THREE.Material;
             if (this.compInfo.topElements) {
                 material = createUnifiedPlanetMaterial(this.compInfo.topElements);
+                console.log("Using createUnifiedPlanetMaterial. compInfo.topElements:", this.compInfo.topElements);
             } else {
                 material = new THREE.MeshNormalMaterial({ wireframe: false });
             }
@@ -584,4 +585,4 @@ export function getActiveChunkMeshesForCollision(
     }
     
     return result;
-} 
+}

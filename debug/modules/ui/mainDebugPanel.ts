@@ -2,6 +2,7 @@ console.log('[MainDebugPanel-DIAGNOSTIC] SCRIPT EXECUTION STARTED.'); // New top
 
 import * as THREE from 'three'; // Keep for potential future use
 import Stats from 'stats.js'; // Import Stats type if needed, or just query DOM
+import { setupStats } from '../world/sceneSetup'; // Import setupStats
 
 // Import functions to call from buttons
 import { showDebugPreview, createDebugPreviewUI } from './debugPreview'; // Assuming relative path is correct
@@ -139,7 +140,16 @@ export function launchIsolatedEditorOverlay(miningDeps: MiningDebugDependencies,
     // Create and append overlay to DOM first
     isolatedEditorOverlay = document.createElement('div');
     isolatedEditorOverlay.id = 'isolated-editor-overlay';
+    isolatedEditorOverlay.style.position = 'absolute'; // Position absolutely to cover the viewport
+    isolatedEditorOverlay.style.top = '0';
+    isolatedEditorOverlay.style.left = '0';
+    isolatedEditorOverlay.style.width = '100%';
+    isolatedEditorOverlay.style.height = '100%';
+    isolatedEditorOverlay.style.zIndex = '20000'; // Ensure it's on top of other UI elements
     document.body.appendChild(isolatedEditorOverlay);
+
+    // Setup stats for the isolated terrain editor
+    setupStats();
 
     // Create Header/Title Bar
     const header = document.createElement('div');
@@ -468,6 +478,27 @@ export function createMainDebugPanelUI(
     console.log("[MainDebugPanel-DIAGNOSTIC] miningPanelContentWrapper created and appended to miningTabSection. Initial display:", miningPanelContentWrapper.style.display);
 
     const miningTabButton = createTabButton('Mining', miningTabId, uiState); // This sets its own click listener
+    
+    // Create Custom Panel Tab Section
+    const customTabId = 'custom';
+    const customTabSection = createTabSection(customTabId, uiState);
+    tabSectionsContainer.appendChild(customTabSection);
+    
+    // Create content wrapper for Custom tab
+    const customContentWrapper = document.createElement('div');
+    customContentWrapper.className = 'custom-panel-content-wrapper';
+    customTabSection.appendChild(customContentWrapper);
+    
+    // Add Custom Panel button
+    const customPanelButton = document.createElement('button');
+    customPanelButton.className = 'debug-button';
+    customPanelButton.id = 'custom-panel-button';
+    customPanelButton.textContent = 'Toggle Custom Panel';
+    customPanelButton.addEventListener('click', () => {
+        console.log('Custom panel button clicked');
+        toggleCustomPanel();
+    });
+    customContentWrapper.appendChild(customPanelButton);
     
     // Create SpacetimeDB Multiplayer Tab Section
     const spacetimeTabId = 'spacetime';
@@ -822,6 +853,270 @@ function activateMiningTabAndEnsureContent() {
         console.warn("[MainDebugPanel-DIAGNOSTIC] tabButtonsContainer or tabSectionsContainer is null. Cannot call updateActiveTab from activateMiningTabAndEnsureContent.");
     }
     console.log("[MainDebugPanel-DIAGNOSTIC] activateMiningTabAndEnsureContent finished.");
+}
+
+// Custom panel variables
+let customPanelElement: HTMLElement | null = null;
+let isCustomPanelVisible = false;
+
+// Function to toggle the custom panel
+function toggleCustomPanel() {
+    console.log('[MainDebugPanel] toggleCustomPanel called');
+    
+    // Create the panel if it doesn't exist
+    if (!customPanelElement) {
+        customPanelElement = createCustomPanel();
+        document.body.appendChild(customPanelElement);
+    }
+    
+    // Toggle visibility
+    isCustomPanelVisible = !isCustomPanelVisible;
+    if (customPanelElement) {
+        customPanelElement.style.display = isCustomPanelVisible ? 'block' : 'none';
+        
+        // Update button text
+        const customButton = document.getElementById('custom-panel-button');
+        if (customButton) {
+            customButton.textContent = isCustomPanelVisible ? 'Hide Custom Panel' : 'Show Custom Panel';
+        }
+    }
+}
+
+// Function to create the custom panel
+function createCustomPanel(): HTMLElement {
+    console.log('[MainDebugPanel] Creating custom panel');
+    
+    const panel = document.createElement('div');
+    panel.id = 'custom-debug-panel';
+    panel.style.position = 'absolute';
+    panel.style.top = '100px';
+    panel.style.right = '20px';
+    panel.style.width = '300px';
+    panel.style.backgroundColor = 'rgba(30, 30, 30, 0.9)';
+    panel.style.color = 'white';
+    panel.style.padding = '15px';
+    panel.style.borderRadius = '8px';
+    panel.style.boxShadow = '0 0 10px rgba(0, 0, 0, 0.5)';
+    panel.style.zIndex = '1000';
+    panel.style.display = 'none'; // Initially hidden
+
+    // Create header with title and close button
+    const header = document.createElement('div');
+    header.style.display = 'flex';
+    header.style.justifyContent = 'space-between';
+    header.style.alignItems = 'center';
+    header.style.marginBottom = '10px';
+    
+    const title = document.createElement('h3');
+    title.textContent = 'Custom Panel';
+    title.style.margin = '0';
+    
+    const closeButton = document.createElement('button');
+    closeButton.textContent = '×';
+    closeButton.style.background = 'none';
+    closeButton.style.border = 'none';
+    closeButton.style.color = 'white';
+    closeButton.style.fontSize = '20px';
+    closeButton.style.cursor = 'pointer';
+    closeButton.onclick = () => toggleCustomPanel();
+    
+    header.appendChild(title);
+    header.appendChild(closeButton);
+    panel.appendChild(header);
+    
+    // Add a button to toggle panel visibility
+    const addButton = document.createElement('button');
+    addButton.textContent = 'Add Button to IsolatedTerrainViewer';
+    addButton.style.width = '100%';
+    addButton.style.padding = '8px';
+    addButton.style.marginBottom = '10px';
+    addButton.style.backgroundColor = '#4a5568';
+    addButton.style.color = 'white';
+    addButton.style.border = 'none';
+    addButton.style.borderRadius = '4px';
+    addButton.style.cursor = 'pointer';
+    addButton.onclick = addCustomButtonToViewer;
+    panel.appendChild(addButton);
+
+    // Add content area
+    const content = document.createElement('div');
+    content.innerHTML = `
+        <p>This panel can be used to add custom functionality to the isolated terrain viewer.</p>
+        <p>Click the button above to add a custom button to the IsolatedTerrainViewer panel.</p>
+    `;
+    panel.appendChild(content);
+    
+    return panel;
+}
+
+// Function to add a custom button to the IsolatedTerrainViewer
+function addCustomButtonToViewer() {
+    console.log('[MainDebugPanel] Adding custom button to IsolatedTerrainViewer');
+    
+    // Check if the editor utilities panel exists
+    const editorUtilitiesPanel = document.getElementById('isolated-editor-utilities-panel');
+    if (!editorUtilitiesPanel) {
+        console.error('[MainDebugPanel] Cannot find isolated-editor-utilities-panel');
+        alert('The IsolatedTerrainViewer is not currently open. Please open it first.');
+        return;
+    }
+    
+    // Check if our custom button already exists
+    if (document.getElementById('custom-feature-button')) {
+        console.log('[MainDebugPanel] Custom button already exists');
+        alert('Custom button already added to the viewer.');
+        return;
+    }
+    
+    // Create the custom button
+    const customButton = document.createElement('button');
+    customButton.id = 'custom-feature-button';
+    customButton.textContent = 'Show Custom Panel';
+    customButton.style.display = 'block';
+    customButton.style.width = '100%';
+    customButton.style.margin = '8px 0';
+    customButton.style.padding = '8px 16px';
+    customButton.style.border = '1px solid #4A5568';
+    customButton.style.borderRadius = '4px';
+    customButton.style.cursor = 'pointer';
+    customButton.style.backgroundColor = '#4A5568';
+    customButton.style.color = 'white';
+    customButton.style.textAlign = 'center';
+    
+    // Add click handler
+    customButton.onclick = showCustomFeaturePanel;
+    
+    // Add to editor utilities panel
+    editorUtilitiesPanel.appendChild(customButton);
+    
+    alert('Custom button added to the IsolatedTerrainViewer!');
+}
+
+// Function to show the custom feature panel when clicking the button in the IsolatedTerrainViewer
+function showCustomFeaturePanel() {
+    console.log('[MainDebugPanel] showCustomFeaturePanel called');
+    
+    // Check if the panel already exists
+    let customFeaturePanel = document.getElementById('custom-feature-panel');
+    
+    if (customFeaturePanel) {
+        // Toggle visibility if it already exists
+        const isVisible = customFeaturePanel.style.display !== 'none';
+        customFeaturePanel.style.display = isVisible ? 'none' : 'block';
+        
+        // Update button text
+        const button = document.getElementById('custom-feature-button');
+        if (button) {
+            button.textContent = isVisible ? 'Show Custom Panel' : 'Hide Custom Panel';
+        }
+        
+        return;
+    }
+    
+    // Create the panel
+    customFeaturePanel = document.createElement('div');
+    customFeaturePanel.id = 'custom-feature-panel';
+    customFeaturePanel.style.position = 'absolute';
+    customFeaturePanel.style.top = '60px';
+    customFeaturePanel.style.right = '20px';
+    customFeaturePanel.style.width = '300px';
+    customFeaturePanel.style.backgroundColor = 'rgba(30, 30, 30, 0.9)';
+    customFeaturePanel.style.color = 'white';
+    customFeaturePanel.style.padding = '15px';
+    customFeaturePanel.style.borderRadius = '8px';
+    customFeaturePanel.style.boxShadow = '0 0 10px rgba(0, 0, 0, 0.5)';
+    customFeaturePanel.style.zIndex = '21000'; // Higher than the terrain viewer overlay
+    
+    // Create header
+    const header = document.createElement('div');
+    header.style.display = 'flex';
+    header.style.justifyContent = 'space-between';
+    header.style.alignItems = 'center';
+    header.style.marginBottom = '10px';
+    
+    const title = document.createElement('h3');
+    title.textContent = 'Custom Feature Panel';
+    title.style.margin = '0';
+    title.style.fontSize = '16px';
+    
+    const closeButton = document.createElement('button');
+    closeButton.textContent = '×';
+    closeButton.style.background = 'none';
+    closeButton.style.border = 'none';
+    closeButton.style.color = 'white';
+    closeButton.style.fontSize = '20px';
+    closeButton.style.cursor = 'pointer';
+    closeButton.onclick = () => {
+        customFeaturePanel!.style.display = 'none';
+        const button = document.getElementById('custom-feature-button');
+        if (button) {
+            button.textContent = 'Show Custom Panel';
+        }
+    };
+    
+    header.appendChild(title);
+    header.appendChild(closeButton);
+    customFeaturePanel.appendChild(header);
+    
+    // Add content
+    const content = document.createElement('div');
+    content.innerHTML = `
+        <p>This panel appears on top of the IsolatedTerrainViewer.</p>
+        <p>You can add custom controls and features here.</p>
+    `;
+    customFeaturePanel.appendChild(content);
+    
+    // Add control elements
+    const controlsContainer = document.createElement('div');
+    controlsContainer.style.marginTop = '15px';
+    
+    // Add a checkbox
+    const checkboxContainer = document.createElement('div');
+    checkboxContainer.style.marginBottom = '10px';
+    
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.id = 'custom-feature-checkbox';
+    
+    const checkboxLabel = document.createElement('label');
+    checkboxLabel.htmlFor = 'custom-feature-checkbox';
+    checkboxLabel.textContent = 'Enable feature';
+    checkboxLabel.style.marginLeft = '5px';
+    
+    checkboxContainer.appendChild(checkbox);
+    checkboxContainer.appendChild(checkboxLabel);
+    controlsContainer.appendChild(checkboxContainer);
+    
+    // Add a button to trigger the feature
+    const actionButton = document.createElement('button');
+    actionButton.textContent = 'Apply Feature';
+    actionButton.style.width = '100%';
+    actionButton.style.padding = '8px';
+    actionButton.style.backgroundColor = '#4a5568';
+    actionButton.style.color = 'white';
+    actionButton.style.border = 'none';
+    actionButton.style.borderRadius = '4px';
+    actionButton.style.cursor = 'pointer';
+    actionButton.onclick = () => {
+        const isEnabled = (document.getElementById('custom-feature-checkbox') as HTMLInputElement).checked;
+        if (isEnabled) {
+            alert('Custom feature applied!');
+        } else {
+            alert('Please enable the feature first.');
+        }
+    };
+    
+    controlsContainer.appendChild(actionButton);
+    customFeaturePanel.appendChild(controlsContainer);
+    
+    // Add to the document body
+    document.body.appendChild(customFeaturePanel);
+    
+    // Update button text
+    const button = document.getElementById('custom-feature-button');
+    if (button) {
+        button.textContent = 'Hide Custom Panel';
+    }
 }
 
 // Add wireframe toggle function

@@ -44,7 +44,7 @@ type NeighborPresence = {
 };
 
 // CRITICAL: Use fixed surface level like reference implementation - matches reference exactly
-const SURFACE_LEVEL = 0.0;
+const SURFACE_LEVEL = -1.0;
 
 // Enhanced to more reliably get noise values at chunk boundaries using neighbor chunks
 function getNoise(
@@ -171,54 +171,6 @@ function getNoise(
     return currentMap[y][z][x];
 }
 
-// Add a snap vertices function to ensure consistent boundaries between chunks
-function snapVerticesToBoundaries(positions: Float32Array, chunkX: number, chunkY: number, chunkZ: number): void {
-  // FIXED: Increased threshold to catch more boundary vertices
-  const SNAP_THRESHOLD = 0.015; // Increased from 0.01 to 0.015
-
-  // Calculate exact boundary positions
-  const xLeftBoundary = (chunkX - 0.5) * CHUNK_SIZE;
-  const xRightBoundary = (chunkX + 0.5) * CHUNK_SIZE;
-  const yBottomBoundary = chunkY * CHUNK_HEIGHT;
-  const yTopBoundary = (chunkY + 1) * CHUNK_HEIGHT;
-  const zBackBoundary = (chunkZ - 0.5) * CHUNK_SIZE;
-  const zFrontBoundary = (chunkZ + 0.5) * CHUNK_SIZE;
-
-  // Snap vertices to boundaries and apply precision rounding
-  for (let i = 0; i < positions.length; i += 3) {
-    let vx = positions[i];
-    let vy = positions[i+1];
-    let vz = positions[i+2];
-
-    // X boundaries
-    if (Math.abs(vx - xLeftBoundary) < SNAP_THRESHOLD) {
-      vx = xLeftBoundary;
-    } else if (Math.abs(vx - xRightBoundary) < SNAP_THRESHOLD) {
-      vx = xRightBoundary;
-    }
-
-    // Y boundaries - critical for vertical chunk stitching
-    if (Math.abs(vy - yBottomBoundary) < SNAP_THRESHOLD) {
-      vy = yBottomBoundary;
-    } else if (Math.abs(vy - yTopBoundary) < SNAP_THRESHOLD) {
-      vy = yTopBoundary;
-    }
-
-    // Z boundaries
-    if (Math.abs(vz - zBackBoundary) < SNAP_THRESHOLD) {
-      vz = zBackBoundary;
-    } else if (Math.abs(vz - zFrontBoundary) < SNAP_THRESHOLD) {
-      vz = zFrontBoundary;
-    }
-
-    // Apply high precision fix and update positions
-    // Use 10 million precision to avoid floating point issues
-    positions[i] = Math.round(vx * 10000000) / 10000000;
-    positions[i+1] = Math.round(vy * 10000000) / 10000000;
-    positions[i+2] = Math.round(vz * 10000000) / 10000000;
-  }
-}
-
 export function generateMesh(
   chunkX: number,
   chunkY: number,
@@ -232,261 +184,98 @@ export function generateMesh(
   noiseMapZNeg?: NoiseMap | null,
   noiseMapZPos?: NoiseMap | null,
   neighborFlags: NeighborPresence = {},
-  // <<< DISABLE MASK >>>
-  // playerEditMask?: PlayerEditMask | null
 ): THREE.BufferGeometry {
-  // Add robust error handling to the entire function
   try {
     const geoms: THREE.BufferGeometry[] = [];
-    
     let noiseMap = generate?.noiseMap;
-
-    // Generate noise map if none provided
     if (!noiseMap) {
-      console.debug(`MeshGen: NoiseMap for [${chunkX}, ${chunkY}, ${chunkZ}] not provided, generating...`);
       if (generate?.noiseLayers) {
         noiseMap = generateNoiseMap(chunkX, chunkY, chunkZ, generate.noiseLayers, generate.seed);
       } else {
         noiseMap = generateNoiseMap(chunkX, chunkY, chunkZ, null, generate?.seed);
       }
-      
-      if (!noiseMap) {
-        console.error(`MeshGen: Failed to generate noise map for [${chunkX},${chunkY},${chunkZ}]`);
-        return new THREE.BufferGeometry();
-      }
+      if (!noiseMap) return new THREE.BufferGeometry();
     }
-
-    // Basic validation
-    if (!noiseMap || noiseMap.length < CHUNK_HEIGHT + 1 ||
-        !noiseMap[0] || noiseMap[0].length < CHUNK_SIZE + 1 ||
-        !noiseMap[0][0] || noiseMap[0][0].length < CHUNK_SIZE + 1) {
-      console.error(`MeshGen: Invalid noise map for [${chunkX}, ${chunkY}, ${chunkZ}]`);
-      return new THREE.BufferGeometry();
-    }
-
-    const useInterpolate = interpolate === true;
-    
-    // Log key noise map information for debugging
+    const useInterpolate = true;
+    // GODLIKE LOG: Print noiseLayers, chunk, and interpolation flag
     if (chunkX === 0 && chunkY === 0 && chunkZ === 0) {
-      console.log(`MeshGen: Processing ORIGIN chunk with noise map dimensions: ${noiseMap.length}x${noiseMap[0].length}x${noiseMap[0][0].length}`);
-      // Log some central values to verify content
-      const midY = Math.floor(CHUNK_HEIGHT/2);
-      const midZ = Math.floor(CHUNK_SIZE/2);
-      const midX = Math.floor(CHUNK_SIZE/2);
-      console.log(`MeshGen: Central value: ${noiseMap[midY][midZ][midX]}`);
+      const noiseLayers = generate?.noiseLayers || 'DEFAULT';
+      console.log(`[MARCHING DEBUG] generateMesh: chunk=(${chunkX},${chunkY},${chunkZ}), noiseLayers=`, noiseLayers, 'interpolate=', useInterpolate);
+      // Print noise field stats
+      let min = Infinity, max = -Infinity, sum = 0, count = 0;
+      for (let y = 0; y < noiseMap.length; y++) {
+        for (let z = 0; z < noiseMap[y].length; z++) {
+          for (let x = 0; x < noiseMap[y][z].length; x++) {
+            const v = noiseMap[y][z][x];
+            if (v < min) min = v;
+            if (v > max) max = v;
+            sum += v;
+            count++;
+          }
+        }
+      }
+      const mean = sum / count;
+      console.log(`[MARCHING DEBUG] Noise field stats: min=${min.toFixed(3)}, max=${max.toFixed(3)}, mean=${mean.toFixed(3)}, SURFACE_LEVEL=${SURFACE_LEVEL}`);
     }
-
-    // Bundle neighbors for getNoise function
-    const neighborMaps = {
-        above: noiseMapAbove,
-        below: noiseMapBelow,
-        xNeg: noiseMapXNeg,
-        xPos: noiseMapXPos,
-        zNeg: noiseMapZNeg,
-        zPos: noiseMapZPos
-    };
-
-    // Track special edge triangles for additional handling
-    const edgeTriangles = {
-      bottomEdge: [] as THREE.BufferGeometry[],
-      topEdge: [] as THREE.BufferGeometry[],
-      xMinEdge: [] as THREE.BufferGeometry[],
-      xMaxEdge: [] as THREE.BufferGeometry[],
-      zMinEdge: [] as THREE.BufferGeometry[],
-      zMaxEdge: [] as THREE.BufferGeometry[]
-    };
-    
-    // Create cube based on noise map - MATCH THE REFERENCE IMPLEMENTATION structure
-    let cubeCounter = 0;
+    let triangleLogCount = 0;
     for (let y = 0; y < CHUNK_HEIGHT; y++) {
       for (let z = 0; z < CHUNK_SIZE; z++) {
         for (let x = 0; x < CHUNK_SIZE; x++) {
-          // FIXED: Give special attention to boundary cubes
-          const isXEdge = x === 0 || x === CHUNK_SIZE - 1;
-          const isYEdge = y === 0 || y === CHUNK_HEIGHT - 1;
-          const isZEdge = z === 0 || z === CHUNK_SIZE - 1;
-          const isOnEdge = isXEdge || isYEdge || isZEdge;
-          
-          let cubeIndex = 0;
-          
-          // Define the 8 corners of the cube
           const corners = [
-              [x    , y    , z    ], // 0: Bottom-left-back
-              [x + 1, y    , z    ], // 1: Bottom-right-back
-              [x + 1, y    , z + 1], // 2: Bottom-right-front
-              [x    , y    , z + 1], // 3: Bottom-left-front
-              [x    , y + 1, z    ], // 4: Top-left-back
-              [x + 1, y + 1, z    ], // 5: Top-right-back
-              [x + 1, y + 1, z + 1], // 6: Top-right-front
-              [x    , y + 1, z + 1]  // 7: Top-left-front
+            [0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1],
+            [0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1]
           ];
-
-          // Get noise value for each corner using getNoise (handles boundaries)
-          const cornerNoises: (number | null)[] = corners.map(([cx, cy, cz]) => 
-              getNoise(cx, cy, cz, noiseMap!, neighborMaps)
-          );
-
-          // ENHANCEMENT: Instead of skipping cubes with missing corner values completely,
-          // attempt to interpolate from available values
-          if (cornerNoises.some(noise => noise === null)) {
-              // Count how many nulls we have
-              const nullCount = cornerNoises.filter(n => n === null).length;
-              
-              // Only attempt to salvage if most corners have values (maximum 2 missing corners)
-              if (nullCount <= 2) {
-                  // Calculate average of non-null values
-                  const nonNullValues = cornerNoises.filter(n => n !== null) as number[];
-                  const average = nonNullValues.reduce((sum, val) => sum + val, 0) / nonNullValues.length;
-                  
-                  // Replace nulls with interpolated values
-                  for (let c = 0; c < cornerNoises.length; c++) {
-                      if (cornerNoises[c] === null) {
-                          cornerNoises[c] = average;
-                      }
-                  }
-                  
-                  // Continue with interpolated values
-              } else {
-                  // Too many missing corners, skip this cube
-              cubeCounter++;
-              continue;
+          const cornerNoises = corners.map(([dx, dy, dz]) => getNoise(x + dx, y + dy, z + dz, noiseMap!, {
+            below: noiseMapBelow, above: noiseMapAbove,
+            xNeg: noiseMapXNeg, xPos: noiseMapXPos,
+            zNeg: noiseMapZNeg, zPos: noiseMapZPos
+          }));
+          if (cornerNoises.some(n => n === null)) continue;
+          let cubeIndex = 0;
+          for (let n = 0; n < 8; n++) if ((cornerNoises[n] as number) < SURFACE_LEVEL) cubeIndex += 1 << n;
+          if (cubeIndex === 0 || cubeIndex === 255) continue;
+          const tableEdges = table[cubeIndex];
+          for (let e = 0; e < tableEdges.length; e += 3) {
+            let vertices = new Float32Array(9);
+            for (let i = 0; i < 3; i++) {
+              const edgeIdx = tableEdges[e + i];
+              const [cA, cB] = edgeCorners[edgeIdx];
+              const pA = [x + corners[cA][0] + (chunkX - 0.5) * CHUNK_SIZE, y + corners[cA][1] + chunkY * CHUNK_HEIGHT, z + corners[cA][2] + (chunkZ - 0.5) * CHUNK_SIZE];
+              const pB = [x + corners[cB][0] + (chunkX - 0.5) * CHUNK_SIZE, y + corners[cB][1] + chunkY * CHUNK_HEIGHT, z + corners[cB][2] + (chunkZ - 0.5) * CHUNK_SIZE];
+              const vA = cornerNoises[cA] as number;
+              const vB = cornerNoises[cB] as number;
+              let interp = 0.5;
+              if (useInterpolate && vB !== vA) interp = Math.abs(vA - SURFACE_LEVEL) / Math.abs(vB - vA);
+              let px = pA[0] + (pB[0] - pA[0]) * interp;
+              let py = pA[1] + (pB[1] - pA[1]) * interp;
+              let pz = pA[2] + (pB[2] - pA[2]) * interp;
+              if (triangleLogCount < 10 && chunkX === 0 && chunkY === 0 && chunkZ === 0) {
+                console.log(`[MARCHING DEBUG] TRIANGLE VERTEX: edgeIdx=${edgeIdx}, cA=${cA}, cB=${cB}, vA=${vA.toFixed(3)}, vB=${vB.toFixed(3)}, interp=${interp.toFixed(3)}, pos=(${px.toFixed(2)},${py.toFixed(2)},${pz.toFixed(2)})`);
               }
-          }
-
-          // Calculate cube index based on noise values vs threshold
-          for (let n = 0; n < cornerNoises.length; n++) {
-              if ((cornerNoises[n] as number) < SURFACE_LEVEL) { 
-                  cubeIndex += 1 << n;
-              }
-          }
-
-          // Skip empty cubes (0) and fully filled cubes (255)
-          if (cubeIndex !== 0 && cubeIndex !== 255) {
-              // Get edges from triangulation table
-              const tableEdges = table[cubeIndex];
-
-              // Process each triangle (3 edges per triangle)
-              for (let e = 0; e < tableEdges.length; e += 3) {
-                  // Get the three edges that form this triangle
-                  const edge1 = edges[tableEdges[e]];
-                  const edge2 = edges[tableEdges[e + 1]];
-                  const edge3 = edges[tableEdges[e + 2]];
-
-                  let vertices: Float32Array;
-
-                  // FIXED: Create slightly different logic for boundary cubes
-                  if (isOnEdge) {
-                      // For edge cubes, create a bit more precision to ensure a better match
-                      // Use actual edge calculations with fixed points
-                  vertices = new Float32Array([
-                      edge1[0], edge1[1], edge1[2],
-                      edge2[0], edge2[1], edge2[2],
-                      edge3[0], edge3[1], edge3[2]
-                  ]);
-                      
-                      // Round to higher precision for boundary vertices
-                      for (let i = 0; i < vertices.length; i++) {
-                          vertices[i] = Math.round(vertices[i] * 10000) / 10000;
-                      }
-                  } else {
-                      // Non-boundary cubes use standard vertex positions
-                      vertices = new Float32Array([
-                          edge1[0], edge1[1], edge1[2],
-                          edge2[0], edge2[1], edge2[2],
-                          edge3[0], edge3[1], edge3[2]
-                      ]);
-                  }
-
-                  // Create a geometry and add the vertices
+              vertices[i * 3 + 0] = px;
+              vertices[i * 3 + 1] = py;
+              vertices[i * 3 + 2] = pz;
+            }
+            triangleLogCount++;
                   const geom = new THREE.BufferGeometry();
                   geom.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
-                  
-                  // Apply offset - EXACTLY match reference implementation for consistency
-                  const xOffset = x + (chunkX - 0.5) * CHUNK_SIZE;
-                  const yOffset = y + chunkY * CHUNK_HEIGHT;
-                  const zOffset = z + (chunkZ - 0.5) * CHUNK_SIZE;
-                  geom.translate(xOffset, yOffset, zOffset);
-                  
-                  // FIXED: Store boundary triangles separately for special handling
-                  if (isOnEdge) {
-                      if (y === 0) {
-                          edgeTriangles.bottomEdge.push(geom);
-                      } else if (y === CHUNK_HEIGHT - 1) {
-                          edgeTriangles.topEdge.push(geom);
-                      }
-                      
-                      if (x === 0) {
-                          edgeTriangles.xMinEdge.push(geom);
-                      } else if (x === CHUNK_SIZE - 1) {
-                          edgeTriangles.xMaxEdge.push(geom);
-                      }
-                      
-                      if (z === 0) {
-                          edgeTriangles.zMinEdge.push(geom);
-                      } else if (z === CHUNK_SIZE - 1) {
-                          edgeTriangles.zMaxEdge.push(geom);
-                      }
-                  }
-                  
-                  // Add this triangle to our collection
                   geoms.push(geom);
-              }
           }
-          cubeCounter++;
         }
       }
     }
-
-    // If no geometries were created, return an empty geometry
+    // Merge all triangle geometries
     if (geoms.length === 0) {
-      console.log(`MeshGen: No triangles generated for chunk [${chunkX},${chunkY},${chunkZ}]`);
-      const emptyGeometry = new THREE.BufferGeometry();
-      emptyGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0,0,0]), 3));
-      return emptyGeometry;
+      console.warn(`MeshGen: No geometries to merge for [${chunkX},${chunkY},${chunkZ}]. Returning empty geometry.`);
+      return new THREE.BufferGeometry();
     }
-
-    // Merge all triangle geometries into a single mesh
-    try {
       const mergedGeometry = mergeBufferGeometries(geoms);
       if (!mergedGeometry) {
-        console.error(`MeshGen: Failed to merge geometries for [${chunkX},${chunkY},${chunkZ}]`);
-        const emptyGeometry = new THREE.BufferGeometry();
-        emptyGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0,0,0]), 3));
-        return emptyGeometry;
-      }
-      
-      // Compute normals for lighting
-      mergedGeometry.computeVertexNormals();
-      
-      // CRITICAL FIX: Apply boundary snapping to ensure consistent vertices at chunk boundaries
-      // This ensures that vertices from adjacent chunks will perfectly align at boundaries
-      if (mergedGeometry.attributes.position) {
-        const positions = mergedGeometry.attributes.position.array as Float32Array;
-        snapVerticesToBoundaries(positions, chunkX, chunkY, chunkZ);
-        mergedGeometry.attributes.position.needsUpdate = true;
-      }
-      
-      // Log generation stats
-      console.log(`MeshGen: Created geometry for [${chunkX},${chunkY},${chunkZ}] with ${mergedGeometry.attributes.position.count} vertices from ${geoms.length} triangles`);
-      
-      // FIXED: Log boundary triangle stats to help with debugging
-      if (Object.values(edgeTriangles).some(arr => arr.length > 0)) {
-        console.log(`MeshGen: Boundary triangles for [${chunkX},${chunkY},${chunkZ}]: ` +
-          `Bottom=${edgeTriangles.bottomEdge.length}, ` +
-          `Top=${edgeTriangles.topEdge.length}, ` +
-          `XMin=${edgeTriangles.xMinEdge.length}, ` +
-          `XMax=${edgeTriangles.xMaxEdge.length}, ` +
-          `ZMin=${edgeTriangles.zMinEdge.length}, ` +
-          `ZMax=${edgeTriangles.zMaxEdge.length}`);
-      }
-      
-      return mergedGeometry;
-    } catch (e) {
-      console.error(`MeshGen: Error merging geometries:`, e);
-      const emptyGeometry = new THREE.BufferGeometry();
-      emptyGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0,0,0]), 3));
-      return emptyGeometry;
+      console.warn(`MeshGen: mergeBufferGeometries returned undefined for [${chunkX},${chunkY},${chunkZ}]. Returning empty geometry. This can happen if input array is empty or contains invalid geometries.`);
+      return new THREE.BufferGeometry();
     }
+      mergedGeometry.computeVertexNormals();
+      return mergedGeometry;
   } catch (error) {
     console.error(`MeshGen: Critical error for [${chunkX},${chunkY},${chunkZ}]:`, error);
     return new THREE.BufferGeometry();

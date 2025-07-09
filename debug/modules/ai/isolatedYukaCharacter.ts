@@ -346,7 +346,7 @@ export class IsolatedYukaCharacter extends Vehicle {
         if (this.alertLevel > 1.5) {
             desiredAnim = speed > 0.1 ? 'sprint' : 'idle';
         } else if (speed > 0.1 && speed < 2.5) {
-            desiredAnim = 'run_forward';
+            desiredAnim = 'run';
         } else if (speed >= 2.5) {
             desiredAnim = 'sprint';
         }

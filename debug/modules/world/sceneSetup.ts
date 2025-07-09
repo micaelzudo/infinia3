@@ -1,25 +1,45 @@
 import * as THREE from 'three';
 import Stats from 'stats.js';
 
-export function setupLighting(scene: THREE.Scene): THREE.DirectionalLight {
-    const ambientLight = new THREE.AmbientLight(0x606070); // Soft ambient light
-    scene.add(ambientLight);
-
-    const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8); // Main directional light
-    directionalLight.position.set(1, 1, 0.5).normalize(); // Set direction
+export function setupLighting(scene: THREE.Scene): { directionalLight: THREE.DirectionalLight } {
+    // Create directional light with shadow casting
+    const directionalLight = new THREE.DirectionalLight(0xffffff, 2.0);
+    directionalLight.position.set(2000, 2000, 2000);
+    directionalLight.castShadow = true;
+    // Configure shadow properties for high quality
+    directionalLight.shadow.mapSize.width = 4096;
+    directionalLight.shadow.mapSize.height = 4096;
+    directionalLight.shadow.camera.near = 10;
+    directionalLight.shadow.camera.far = 10000;
+    directionalLight.shadow.camera.left = -2000;
+    directionalLight.shadow.camera.right = 2000;
+    directionalLight.shadow.camera.top = 2000;
+    directionalLight.shadow.camera.bottom = -2000;
+    directionalLight.shadow.bias = -0.0001;
+    directionalLight.shadow.normalBias = 0.05;
+    directionalLight.shadow.radius = 1;
+    // Set target and add to scene
+    directionalLight.target.position.set(0, 0, 0);
     scene.add(directionalLight);
-    console.log("Lighting Setup Complete");
-    return directionalLight; // Return reference if needed (e.g., for updating uniforms)
+    scene.add(directionalLight.target);
+    // No MeshBasicMaterial, sunMesh, or helpers are added.
+    return { directionalLight };
 }
 
-export function setupStats(): Stats {
-    const stats = new Stats();
-    stats.showPanel(0);
-    stats.dom.style.left = "";
-    stats.dom.style.right = "0";
-    document.body.appendChild(stats.dom);
-    console.log("Stats Setup Complete");
-    return stats;
+export function setupStats(containerId: string = 'isolated-viewer-container'): Stats {
+  const stats = new Stats();
+  stats.showPanel(0);
+  
+  // Position stats for isolated terrain viewer
+  const statsDom = stats.dom;
+  statsDom.style.cssText = `position: absolute; right: 0; top: 80px; opacity: 0.9; cursor: pointer; display: block; width: 100px; height: 50px; z-index: 99999;`;
+
+  // Add to viewer container instead of body
+  document.body.appendChild(statsDom);
+  console.log(`Stats Setup Complete. Appended to document.body.`);
+  (window as any).stats = stats;
+
+  return stats;
 }
 
 export function setupSkybox(scene: THREE.Scene): THREE.Mesh {
@@ -44,4 +64,4 @@ export function setupSkybox(scene: THREE.Scene): THREE.Mesh {
     scene.add(skybox);
     console.log("Skybox Setup Complete");
     return skybox;
-} 
+}

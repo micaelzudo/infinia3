@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import type { BuildOptions } from 'esbuild';
 import bigIntPlugin from './esbuild-plugin.js';
+import glsl from 'vite-plugin-glsl';
 
 const esbuildConfig: any = {
   target: 'es2020', // Slightly older target for better mobile compatibility
@@ -29,6 +30,9 @@ const esbuildConfig: any = {
 
 export default defineConfig({
   base: './', // Important for mobile - use relative paths
+  plugins: [
+    glsl(),
+  ],
   build: {
     target: 'es2020',
     minify: 'terser',

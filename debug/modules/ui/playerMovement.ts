@@ -293,6 +293,10 @@ export function updatePlayerMovementAndCollision(
                 const currentSearchChunkZ = playerChunkZ + dz;
                 const chunkKey = getChunkKeyY(currentSearchChunkX, currentSearchChunkY, currentSearchChunkZ);
                 const chunkMesh = chunkMeshesRef[chunkKey];
+
+                if (DEBUG_MOVEMENT) {
+                    logThrottled("PM_GROUND_SCAN_KEY_CHECK", 500, `[CollectMeshes_GroundScan] Checking chunkKey: ${chunkKey} (PlayerY: ${playerChunkY}, ScanDy: ${dy}, SearchY: ${currentSearchChunkY}), Mesh found: ${!!chunkMesh}`);
+                }
                 
                 if (DEBUG_MOVEMENT && (dx === 0 && dz === 0 && dy === 0)) { // Log specifically for the player's current chunk
                     logThrottled("PM_PLAYER_CHUNK_CHECK", 2000, `[CollectMeshes] Checking player's direct chunkKey: ${chunkKey}, Mesh found: ${!!chunkMesh}`);
@@ -335,7 +339,13 @@ export function updatePlayerMovementAndCollision(
 
     // If no meshes found for ground, try a wider scan (simplified from original)
     if (nearbyChunkMeshesForGround.length === 0) {
-        console.warn("[Movement] No nearby chunks for ground! Scanning wider area for ANY ground...");
+        console.warn(`[Movement] No nearby chunks for ground! Player at chunk (${playerChunkX}, ${playerChunkY}, ${playerChunkZ}). Scanning wider area for ANY ground...`);
+        if (chunkMeshesRef && Object.keys(chunkMeshesRef).length > 0) {
+            console.log(`[Movement] chunkMeshesRef keys when initial scan failed: ${Object.keys(chunkMeshesRef).join(', ')}`);
+        } else {
+            console.warn(`[Movement] chunkMeshesRef is empty or null when initial scan failed.`);
+        }
+
         for (const key in chunkMeshesRef) {
             if (chunkMeshesRef[key]) {
                 nearbyChunkMeshesForGround.push(chunkMeshesRef[key]!);

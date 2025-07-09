@@ -17,6 +17,7 @@ import particleFluxShader from './modules/particleFlux.glsl?raw';
 import energyFieldShader from './modules/energyField.glsl?raw';
 import wormholeDistortionShader from './modules/wormholeDistortion.glsl?raw';
 import quantumEntanglementShader from './modules/quantumEntanglement.glsl?raw';
+import lightningShader from './modules/lightning.glsl?raw';
 
 // Define the structure for our effect registry
 interface EffectConfig {
@@ -87,6 +88,12 @@ const effectsRegistry: Record<string, EffectConfig> = {
         defaultIntensity: 1.0,
         animationSpeed: 0.05,
         phaseOffset: 4.5
+    },
+    lightningEffect: {
+        uniformName: 'uLightningIntensity',
+        defaultIntensity: 0.0, // Start with no lightning
+        animationSpeed: 0.0, // Not continuously animated, triggered
+        phaseOffset: 0.0
     }
 };
 
@@ -141,6 +148,7 @@ export function createOrchestratedShaderMaterial(): THREE.ShaderMaterial {
         uTrailColor: { value: new THREE.Color(0.0, 0.75, 0.2) }, // Matrix green trail
         uLeadColor: { value: new THREE.Color(0.8, 1.0, 0.8) },  // Bright lead color
         // --- End Spatial Index Uniforms ---
+        uLightningIntensity: { value: 0.0 } // Add lightning intensity uniform
     };
 
     // Add uniforms for each effect from the registry
@@ -160,7 +168,8 @@ export function createOrchestratedShaderMaterial(): THREE.ShaderMaterial {
         particleFluxShader,
         energyFieldShader,
         wormholeDistortionShader,
-        quantumEntanglementShader
+        quantumEntanglementShader,
+        lightningShader
     ].join('\n\n');
 
     // Extract function declarations from all modules
@@ -542,4 +551,4 @@ export function checkShaderErrors(renderer: THREE.WebGLRenderer): string {
     // if (error) { console.error(error); }
     console.warn("checkShaderErrors function needs to be called with a specific material.");
     return "";
-} 
+}

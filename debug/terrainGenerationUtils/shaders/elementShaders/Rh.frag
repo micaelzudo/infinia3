@@ -1,146 +1,258 @@
-// Rh.frag - Metallic element
+// Rh.frag - GODLIKE Rhodium Metal Shader (Transition Metal)
 precision highp float;
 
 // Uniforms
 uniform vec3 lightDirection;
+uniform vec3 uCameraPos;
 uniform float time;
+uniform float uAtomicNumber; // 45 for Rhodium
 
-// Element-specific color
-const vec3 baseColor = vec3(0.5451, 0.2706, 0.0745);
+// Rhodium properties
+const vec3 BASE_COLOR = vec3(0.8, 0.8, 0.9); // Rhodium is silvery-white
+const float METALLIC = 0.95;                 // Highly reflective
+const float ROUGHNESS = 0.2;                 // Slight roughness for realistic metal
+const float ANISOTROPY = 0.8;                // Strong anisotropic reflection
+const vec3 OXIDATION_COLOR = vec3(0.6, 0.6, 0.5); // Slight yellowing when oxidized
 
 // Varyings
 varying vec3 vNormal;
 varying vec3 vWorldPosition;
 varying vec3 vViewDirection;
 
-// Noise functions for metal detail
-float hash(vec3 p) {
-    p = fract(p * vec3(0.1031, 0.1030, 0.0973));
-    p += dot(p, p.yzx + 19.19);
-    return fract((p.x + p.y) * p.z);
+// ===== ADVANCED NOISE FUNCTIONS =====
+vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+vec4 mod289(vec4 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+vec4 permute(vec4 x) { return mod289(((x*34.0)+1.0)*x); }
+vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }
+
+// 3D Simplex Noise
+float snoise(vec3 v) {
+    const vec2 C = vec2(1.0/6.0, 1.0/3.0);
+    const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+
+    // First corner
+    vec3 i  = floor(v + dot(v, C.yyy));
+    vec3 x0 = v - i + dot(i, C.xxx);
+
+    // Other corners
+    vec3 g = step(x0.yzx, x0.xyz);
+    vec3 l = 1.0 - g;
+    vec3 i1 = min(g.xyz, l.zxy);
+    vec3 i2 = max(g.xyz, l.zxy);
+
+    vec3 x1 = x0 - i1 + C.xxx;
+    vec3 x2 = x0 - i2 + C.yyy;
+    vec3 x3 = x0 - D.yyy;
+
+    // Permutations
+    i = mod289(i);
+    vec4 p = permute(
+        permute(permute(i.z + vec4(0.0, i1.z, i2.z, 1.0))
+            + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+        + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+
+    // Gradients: 7x7 points over a square, mapped onto an octahedron.
+    float n_ = 0.142857142857; // 1.0/7.0
+    vec3 ns = n_ * D.wyz - D.xzx;
+
+    vec4 j = p - 49.0 * floor(p * ns.z * ns.z);  // mod(p,7*7)
+    vec4 x_ = floor(j * ns.z);
+    vec4 y_ = floor(j - 7.0 * x_);    // mod(j,N)
+    vec4 x = x_ *ns.x + ns.yyyy;
+    vec4 y = y_ *ns.x + ns.yyyy;
+    vec4 h = 1.0 - abs(x) - abs(y);
+    vec4 b0 = vec4(x.xy, y.xy);
+    vec4 b1 = vec4(x.zw, y.zw);
+    vec4 s0 = floor(b0)*2.0 + 1.0;
+    vec4 s1 = floor(b1)*2.0 + 1.0;
+    vec4 sh = -step(h, vec4(0.0));
+    vec4 a0 = b0.xzyw + s0.xzyw*sh.xxyy;
+    vec4 a1 = b1.xzyw + s1.xzyw*sh.zzww;
+    vec3 p0 = vec3(a0.xy, h.x);
+    vec3 p1 = vec3(a0.zw, h.y);
+    vec3 p2 = vec3(a1.xy, h.z);
+    vec3 p3 = vec3(a1.zw, h.w);
+    vec4 norm = taylorInvSqrt(vec4(dot(p0,p0), dot(p1,p1), dot(p2, p2), dot(p3,p3)));
+    p0 *= norm.x;
+    p1 *= norm.y;
+    p2 *= norm.z;
+    p3 *= norm.w;
+    vec4 m = max(0.6 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
+    m = m * m;
+    return 42.0 * dot(m*m, vec4(dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3)));
 }
 
-float noise(vec3 p) {
-    vec3 i = floor(p);
-    vec3 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    
-    return mix(
-        mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x),
-            mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x),
-            f.y),
-        mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
-            mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x),
-            f.y),
-        f.z
-    );
-}
-
-float fbm(vec3 p) {
-    float value = 0.0;
-    float amplitude = 0.5;
+// Fractional Brownian Motion
+float fbm(vec3 p, int octaves, float persistence) {
+    float total = 0.0;
     float frequency = 1.0;
-    for (int i = 0; i < 3; ++i) {
-        value += amplitude * noise(p * frequency);
+    float amplitude = 1.0;
+    float maxValue = 0.0;
+    
+    for(int i = 0; i < octaves; i++) {
+        total += snoise(p * frequency) * amplitude;
+        maxValue += amplitude;
+        amplitude *= persistence;
         frequency *= 2.0;
-        amplitude *= 0.5;
     }
-    return value;
+    
+    return total / maxValue;
 }
 
-// Anisotropic specular highlight
-float anisotropicSpecular(vec3 normal, vec3 tangent, vec3 viewDir, vec3 lightDir, float roughness) {
-    vec3 halfVec = normalize(viewDir + lightDir);
-    float NdotH = max(dot(normal, halfVec), 0.0);
-    float TdotH = dot(tangent, halfVec);
-    float aniso = max(0.0, sin(atan(TdotH, NdotH) * 8.0));
-    return pow(aniso, 1.0/roughness) * pow(NdotH, 20.0);
+// GGX/Towbridge-Reitz normal distribution function
+float D_GGX(float NdotH, float roughness) {
+    float a = roughness * roughness;
+    float a2 = a * a;
+    float NdotH2 = NdotH * NdotH;
+    float denom = (NdotH2 * (a2 - 1.0) + 1.0);
+    return a2 / (3.14159 * denom * denom);
+}
+
+// Schlick-GGX geometry function
+float G_SchlickGGX(float NdotV, float roughness) {
+    float r = (roughness + 1.0);
+    float k = (r*r) / 8.0;
+    return NdotV / (NdotV * (1.0 - k) + k);
+}
+
+// Smith's method for geometry term
+float G_Smith(vec3 N, vec3 V, vec3 L, float roughness) {
+    float NdotV = max(dot(N, V), 0.0);
+    float NdotL = max(dot(N, L), 0.0);
+    float ggx1 = G_SchlickGGX(NdotV, roughness);
+    float ggx2 = G_SchlickGGX(NdotL, roughness);
+    return ggx1 * ggx2;
+}
+
+// Fresnel-Schlick approximation
+vec3 F_Schlick(float cosTheta, vec3 F0) {
+    return F0 + (1.0 - F0) * pow(1.0 - cosTheta, 5.0);
+}
+
+// Anisotropic GGX distribution
+float D_GGX_Aniso(float NdotH, float HdotX, float HdotY, float ax, float ay) {
+    float X = HdotX / ax;
+    float Y = HdotY / ay;
+    float denom = X*X + Y*Y + NdotH*NdotH;
+    return 1.0 / (3.14159 * ax * ay * denom * denom);
+}
+
+// Anisotropic visibility function
+float V_SmithGGXCorrelated_Aniso(float NdotV, float VdotX, float VdotY, float ax, float ay) {
+    float GGXV = NdotV * length(vec3(ax * VdotX, ay * VdotY, NdotV));
+    float GGXL = NdotV * length(vec3(ax * 1.0, ay * 1.0, NdotV));
+    return 0.5 / (GGXV + GGXL);
+}
+
+// Anisotropic specular highlight with physically-based parameters
+vec3 anisotropicSpecular(
+    vec3 N, vec3 V, vec3 L, 
+    vec3 X, vec3 Y, 
+    vec3 specColor, 
+    float roughness, float anisotropy) {
+    
+    vec3 H = normalize(V + L);
+    float NdotV = max(dot(N, V), 0.0);
+    float NdotL = max(dot(N, L), 0.0);
+    float NdotH = max(dot(N, H), 0.0);
+    float HdotX = dot(H, X);
+    float HdotY = dot(H, Y);
+    float VdotX = dot(V, X);
+    float VdotY = dot(V, Y);
+    
+    // Anisotropic roughness
+    float aspect = sqrt(1.0 - 0.9 * anisotropy);
+    float ax = max(0.001, roughness * roughness / aspect);
+    float ay = max(0.001, roughness * roughness * aspect);
+    
+    // Distribution
+    float D = D_GGX_Aniso(NdotH, HdotX, HdotY, ax, ay);
+    
+    // Fresnel
+    vec3 F = F_Schlick(max(dot(H, V), 0.0), specColor);
+    
+    // Visibility
+    float V_aniso = V_SmithGGXCorrelated_Aniso(NdotV, VdotX, VdotY, ax, ay);
+    
+    return (D * V_aniso) * F;
 }
 
 void main() {
-    vec3 normal = normalize(vNormal);
-    vec3 viewDir = normalize(vViewDirection);
+    // Normal and view vectors
+    vec3 N = normalize(vNormal);
+    vec3 V = normalize(uCameraPos - vWorldPosition);
+    vec3 L = normalize(lightDirection);
     
-    // Generate tangent for anisotropic effect based on world position
+    // Generate consistent tangent space for anisotropic effects
     vec3 worldDeriv = normalize(vec3(
-        noise(vWorldPosition + vec3(0.1, 0.0, 0.0)) - noise(vWorldPosition - vec3(0.1, 0.0, 0.0)),
-        noise(vWorldPosition + vec3(0.0, 0.1, 0.0)) - noise(vWorldPosition - vec3(0.0, 0.1, 0.0)),
-        noise(vWorldPosition + vec3(0.0, 0.0, 0.1)) - noise(vWorldPosition - vec3(0.0, 0.0, 0.1))
+        snoise(vWorldPosition + vec3(0.1, 0.0, 0.0)) - snoise(vWorldPosition - vec3(0.1, 0.0, 0.0)),
+        snoise(vWorldPosition + vec3(0.0, 0.1, 0.0)) - snoise(vWorldPosition - vec3(0.0, 0.1, 0.0)),
+        snoise(vWorldPosition + vec3(0.0, 0.0, 0.1)) - snoise(vWorldPosition - vec3(0.0, 0.0, 0.1))
     ));
-    vec3 tangent = normalize(cross(normal, worldDeriv));
     
-    // Multi-scale surface details
-    // Fine grain (scratches, micro-structure)
-    float microDetail = noise(vWorldPosition * 50.0) * 0.03;
+    // Create tangent and bitangent for anisotropic effects
+    vec3 T = normalize(cross(N, worldDeriv));
+    vec3 B = normalize(cross(N, T));
     
-    // Medium grain (small imperfections, dents)
-    float mediumDetail = noise(vWorldPosition * 15.0) * 0.08;
+    // Multi-scale surface details with better noise
+    float microDetail = fbm(vWorldPosition * 80.0, 4, 0.5) * 0.02;
+    float mediumDetail = fbm(vWorldPosition * 20.0, 3, 0.6) * 0.05;
+    float largeDetail = fbm(vWorldPosition * 5.0, 3, 0.7) * 0.1;
     
-    // Large grain (brushed patterns, significant imperfections)
-    float largeDetail = noise(vWorldPosition * 3.0) * 0.15;
+    // Oxidation/tarnish pattern with more realistic distribution
+    float oxidation = smoothstep(0.5, 0.8, fbm(vWorldPosition * 1.5 + N * 0.5, 3, 0.6));
+    float oxidationAmount = oxidation * 0.4;
     
-    // Oxidation/tarnish pattern
-    float oxidation = fbm(vWorldPosition * 2.0 + normal * 0.5);
-    float oxidationAmount = smoothstep(0.6, 1.0, oxidation) * 0.4;
+    // Time-based dynamic effects (subtle movement in the metal)
+    float timeFactor = time * 0.1;
+    float dynamicEffect = sin((vWorldPosition.x + vWorldPosition.z) * 10.0 + timeFactor) * 0.01;
     
-    // Time-based subtle shimmer
-    float shimmer = sin(vWorldPosition.x * 20.0 + time * 0.5) 
-                  * sin(vWorldPosition.z * 20.0 + time * 0.3) * 0.03;
+    // Surface roughness variations
+    float roughness = ROUGHNESS * (0.9 + fbm(vWorldPosition * 5.0, 3, 0.5) * 0.2);
     
-    // Advanced metallic specular
-    vec3 lightDir = normalize(lightDirection);
-    vec3 halfVector = normalize(lightDir + viewDir);
+    // Base color with oxidation
+    vec3 albedo = mix(BASE_COLOR, OXIDATION_COLOR, oxidationAmount);
     
-    // Multiple specular components for more realistic look
-    float mainSpec = pow(max(dot(normal, halfVector), 0.0), 80.0) * 2.0;
-    float wideSpec = pow(max(dot(normal, halfVector), 0.0), 8.0) * 0.3;
+    // Metalness and specular properties
+    vec3 F0 = mix(vec3(0.04), albedo, METALLIC);
     
-    // Anisotropic highlight (brushed metal effect)
-    float aniso = anisotropicSpecular(normal, tangent, viewDir, lightDir, 0.2) * 0.7;
+    // Calculate lighting terms
+    vec3 H = normalize(V + L);
+    float NdotV = max(dot(N, V), 0.0001);
+    float NdotL = max(dot(N, L), 0.0001);
     
-    // Diffuse lighting
-    float diffuse = max(dot(normal, lightDir), 0.0);
+    // Diffuse component (only for non-metals or mixed materials)
+    vec3 diffuse = mix(albedo / 3.14159, vec3(0.0), METALLIC) * NdotL;
     
-    // Fresnel effect - much stronger for metals
-    float fresnel = pow(1.0 - max(dot(viewDir, normal), 0.0), 5.0);
+    // Anisotropic specular highlight
+    vec3 specular = anisotropicSpecular(N, V, L, T, B, F0, roughness, ANISOTROPY) * NdotL * 2.0;
     
-    // Environment reflection (approximated)
-    vec3 reflection = reflect(-viewDir, normal);
-    float envReflection = (
-        noise(reflection * 0.3) * 0.5 + 
-        noise(reflection * 0.1) * 0.3 + 
-        noise(reflection * 0.03) * 0.2
-    );
+    // Fresnel effect for edge highlights
+    vec3 F = F_Schlick(NdotV, F0);
     
-    // Terrain-based variation
-    float slopeFactor = dot(normal, vec3(0.0, 1.0, 0.0));
+    // Combine lighting
+    vec3 color = vec3(0.0);
+    color += diffuse * (1.0 - METALLIC); // Only apply diffuse for non-metals
+    color += specular;
     
-    // Weathering on exposed vs. protected areas
-    float weathering = mix(0.2, 0.0, slopeFactor);
+    // Add environment reflections (simplified)
+    vec3 reflection = reflect(-V, N);
+    float envMipLevel = roughness * 5.0;
+    float envReflection = fbm(reflection * 2.0, 3, 0.5);
+    color += F * envReflection * 0.3;
     
-    // Combine detail maps
-    float detailMap = microDetail + mediumDetail + largeDetail + shimmer;
+    // Add surface details
+    float detail = microDetail + mediumDetail + largeDetail + dynamicEffect;
+    color = mix(color, color * 1.2, detail * 0.3);
     
-    // Base metal color with tarnish
-    vec3 metalBase = mix(baseColor, baseColor * 0.6, oxidationAmount);
+    // Edge wear effect
+    float edgeWear = pow(1.0 - NdotV, 3.0) * 0.3;
+    color = mix(color, vec3(1.0), edgeWear);
     
-    // Specular color - brighter metals have whiter specular
-    float brightness = (baseColor.r + baseColor.g + baseColor.b) / 3.0;
-    vec3 specColor = mix(baseColor, vec3(1.0), brightness * 0.7);
+    // Apply tone mapping and gamma correction
+    color = color / (color + vec3(1.0)); // Simple reinhard tonemapping
+    color = pow(color, vec3(1.0/2.2));   // Gamma correction
     
-    // Combine all effects
-    vec3 finalColor = 
-        metalBase * (0.3 + diffuse * 0.4) +  // Base metal color with diffuse
-        specColor * mainSpec +  // Sharp specular highlight
-        specColor * wideSpec +  // Wider specular highlight
-        specColor * aniso +     // Anisotropic highlight
-        mix(baseColor, vec3(1.0), brightness * 0.5) * fresnel * (0.8 - oxidationAmount * 0.6) +  // Edge reflection, reduced by oxidation
-        baseColor * envReflection * (0.3 - oxidationAmount * 0.2) +  // Environment reflection
-        baseColor * detailMap;  // Surface details
-    
-    // Final adjustment based on terrain & time
-    finalColor *= mix(0.7, 1.3, slopeFactor * 0.5 + 0.5); // Variation based on slope
-    finalColor *= (0.98 + 0.04 * sin(time * 0.1)); // Subtle time-based variation
-    
-    gl_FragColor = vec4(finalColor, 1.0); // Metals are opaque
+    // Final output
+    gl_FragColor = vec4(color, 1.0);
 }

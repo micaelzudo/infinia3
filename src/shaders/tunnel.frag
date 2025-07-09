@@ -11,6 +11,7 @@ uniform float uRayIntensity;
 uniform vec3 uGlowColor;
 uniform float uGlowIntensity;
 uniform float uQuantumSeed;
+uniform float uLightningIntensity;
 
 // Hash function for pseudo-random generation
 vec3 hash33(vec3 p) {
@@ -338,5 +339,6 @@ void main() {
     // Ensure we don't clip bright stars/effects
     finalColor = min(finalColor, 1.5); // Allow slightly higher values for HDR/bloom later
     
+    finalColor = applyLightning(finalColor, vWorldPos, uTime, uLightningIntensity);
     gl_FragColor = vec4(finalColor, 1.0);
-} 
+}

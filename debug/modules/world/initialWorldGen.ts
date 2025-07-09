@@ -42,19 +42,26 @@ export function generateInitialChunks(
             geometry.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
             geometry.computeVertexNormals();
 
-            // Create material
-            const material = createUnifiedPlanetMaterial(compInfo.topElements);
-            // TODO: Consider applying wireframe here if needed globally
+            // Store geometry for merging
+            terrainGeometries.push(geometry);
+            loadedChunks.set(chunkKey, {
+                geometry,
+                noiseMap,
+                compData: compDataForChunk
+            });
 
-            // Create mesh and add to scene
-            const mesh = new THREE.Mesh(geometry, material);
-            mesh.name = `chunk_${chunkKey}`;
-            scene.add(mesh);
-
-            // Store in the main loaded chunks map
-            loadedChunks[chunkKey] = { mesh: mesh, noiseMap: noiseMap };
+            // Create merged mesh after all chunks processed
+            if (x === initialRadius && z === initialRadius) {
+                const mergedManager = new MergedTerrainManager();
+                terrainGeometries.forEach(geo => mergedManager.addChunkGeometry(geo));
+                const mergedMesh = mergedManager.createMergedMesh(createUnifiedPlanetMaterial());
+                scene.add(mergedMesh);
+                
+                // Cleanup individual geometries
+                terrainGeometries.forEach(geo => geo.dispose());
+            }
             (console as any).event(`🌱 Generated initial chunk [${x}, 0, ${z}]`);
         }
     }
     console.log("Initial chunk generation complete.");
-} 
+}

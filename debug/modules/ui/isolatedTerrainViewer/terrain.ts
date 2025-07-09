@@ -3,15 +3,27 @@ import { generateMesh as generateMeshVertices } from '../../../meshGenerator_deb
 import { generateNoiseMap } from '../../../noiseMapGenerator_debug';
 import { disposeNode } from '../../../disposeNode_debug';
 import { CHUNK_HEIGHT, CHUNK_SIZE } from '../../../constants_debug';
-import type { NoiseMap, NoiseLayers, Seed, LoadedChunks } from '../../../types_debug';
-import type { TopElementsData } from '../../types/renderingTypes';
+import type { NoiseLayers, Seed } from '../../../types_debug';
+import type { TopElementsData, VisualParams } from '../../types/renderingTypes';
+import { createUnifiedPlanetMaterial } from '../../rendering/materials';
 import { getScene } from './core';
-import { getChunkKeyY } from '../../../utils_debug';
+
+// Declare window.sunLight for TypeScript
+declare global {
+    interface Window {
+        sunLight?: THREE.DirectionalLight;
+        terrainDepthMaterial?: THREE.ShaderMaterial;
+        terrainMaterial?: THREE.ShaderMaterial;
+    }
+}
 
 // Terrain state
 let isolatedLoadedChunkData: { [key: string]: any } = {};
 let currentGeneratedChunkKeys: string[] = [];
+let debugMaterial: THREE.ShaderMaterial | null = null;
+let showDebugVisualization = false;
 let editBrushMesh: THREE.Mesh | null = null;
+let terrainMaterial: THREE.ShaderMaterial | null = null;
 let editBrushRadius = 4;
 let editBrushStrength = 0.5;
 let editBrushShape = 'sphere';
@@ -24,6 +36,7 @@ const ISOLATED_CHUNK_Y = 0;
 const ISOLATED_CHUNK_Z = 0;
 const ISOLATED_CHUNK_KEY = `${ISOLATED_CHUNK_X},${ISOLATED_CHUNK_Y},${ISOLATED_CHUNK_Z}`;
 
+/// <auto-fixed: linter, types, shadow, sun direction sync>
 export function generateTerrain(params: {
     noiseLayers: NoiseLayers;
     seed: Seed;
@@ -59,12 +72,13 @@ export function generateTerrain(params: {
     };
 
     // Generate mesh
+    console.log('Generating terrain mesh...');
     const mesh = generateMeshVertices(
         ISOLATED_CHUNK_X,
         ISOLATED_CHUNK_Y,
         ISOLATED_CHUNK_Z,
         null, // generate
-        true, // interpolate
+        true, // interpolate (forced)
         null, // noiseMapBelow
         null, // noiseMapAbove
         null, // noiseMapXNeg
@@ -75,15 +89,88 @@ export function generateTerrain(params: {
     );
 
     if (mesh) {
-        const material = new THREE.MeshStandardMaterial({
-            color: 0x808080,
-            roughness: 0.7,
-            metalness: 0.2
+        console.log('Mesh generated successfully:', {
+            vertices: mesh.attributes.position?.count || 0,
+            faces: mesh.index?.count ? mesh.index.count / 3 : 0,
+            hasNormals: !!mesh.attributes.normal,
+            hasUVs: !!mesh.attributes.uv
         });
-        const meshObject = new THREE.Mesh(mesh, material);
+        // Use the provided composition data or fall back to a default if not available
+        const composition = params.compInfo?.topElements || {
+            symbols: ['DEFAULT'],
+            names: ['Default Material'],
+            colors: [new THREE.Color(0x8888ff)], // Default bluish color
+            weights: [1.0],
+            visualParams: [{
+                metallic: 0.1,
+                roughness: 0.7,
+                patternIntensity: 0.2
+            } as VisualParams]
+        };
+
+        // Use a unified shader material for smooth shading and dynamic sun direction
+        // const unifiedMaterial = createUnifiedPlanetMaterial(composition);
+        // terrainMaterial = unifiedMaterial;
+        // window.terrainMaterial = unifiedMaterial;
+        // console.log('[SHADOW DEBUG] Created unified terrain material:', unifiedMaterial);
+        // Create the mesh with the unified shader material
+        // console.log('[SHADOW DEBUG] Creating terrain mesh object...');
+        // const meshObject = new THREE.Mesh(mesh, unifiedMaterial);
+
+        // --- USE MeshStandardMaterial for official Three.js shadow system ---
+        const standardMaterial = new THREE.MeshStandardMaterial({
+            color: 0x8888ff,
+            roughness: 0.7,
+            metalness: 0.1
+        });
+        terrainMaterial = standardMaterial as any;
+        (window as any).terrainMaterial = standardMaterial;
+        console.log('[SHADOW DEBUG] Using MeshStandardMaterial for terrain shadow test:', standardMaterial);
+        const meshObject = new THREE.Mesh(mesh, standardMaterial);
+        meshObject.position.set(0, 0, 0);
+        meshObject.castShadow = true;
+        meshObject.receiveShadow = true;
+        meshObject.frustumCulled = false;
+        meshObject.name = 'terrain_mesh';
+        // Ensure geometry has normals for proper shadow mapping
+        if (!meshObject.geometry.attributes.normal) {
+            meshObject.geometry.computeVertexNormals();
+        }
+        // Add the mesh to the scene
         scene.add(meshObject);
+        
+        // Store the mesh reference for later cleanup
+        if (!isolatedLoadedChunkData[ISOLATED_CHUNK_KEY]) {
+            isolatedLoadedChunkData[ISOLATED_CHUNK_KEY] = { meshes: [] };
+        }
         isolatedLoadedChunkData[ISOLATED_CHUNK_KEY].meshes.push(meshObject);
         currentGeneratedChunkKeys.push(ISOLATED_CHUNK_KEY);
+        
+        // Verify and update shadow settings
+        verifyAndUpdateShadowSettings(meshObject);
+        
+        // Log detailed debug information
+        console.log('Terrain mesh created with shadow settings:', {
+            castShadow: meshObject.castShadow,
+            receiveShadow: meshObject.receiveShadow,
+            vertexCount: meshObject.geometry?.attributes.position?.count || 0,
+            hasNormals: !!meshObject.geometry?.attributes.normal,
+            material: {
+                type: meshObject.material.type,
+                side: meshObject.material.side,
+                shadowSide: meshObject.material['shadowSide'], // Using bracket notation to avoid TypeScript error
+                wireframe: meshObject.material.wireframe
+            }
+        });
+        
+        // Add a small delay to ensure everything is properly initialized
+        setTimeout(() => {
+            console.log('Terrain mesh after initialization:', {
+                inScene: scene.children.includes(meshObject),
+                castShadow: meshObject.castShadow,
+                receiveShadow: meshObject.receiveShadow
+            });
+        }, 1000);
     }
 }
 
@@ -135,6 +222,15 @@ export function updateBrushVisualizer(position: THREE.Vector3) {
     scene.add(editBrushMesh);
 }
 
+// Toggle terrain debug visualization
+function toggleTerrainDebug(enable: boolean) {
+    showDebugVisualization = enable;
+    const scene = getScene();
+    if (!scene) return;
+    // Do not override the terrain material with debug material
+    // Only the main terrain material should be used
+}
+
 export function cleanupTerrain() {
     const scene = getScene();
     if (!scene) return;
@@ -142,37 +238,38 @@ export function cleanupTerrain() {
     // Remove all chunk meshes
     currentGeneratedChunkKeys.forEach(key => {
         const chunkData = isolatedLoadedChunkData[key];
-        if (chunkData && chunkData.meshes) {
-            chunkData.meshes.forEach((mesh: THREE.Object3D) => {
+        if (chunkData?.meshes) {
+            chunkData.meshes.forEach((mesh: THREE.Mesh) => {
                 scene.remove(mesh);
-                if (mesh instanceof THREE.Mesh) {
-                    disposeNode(mesh.geometry, true);
-                    if (mesh.material) {
-                        if (Array.isArray(mesh.material)) {
-                            mesh.material.forEach(m => m.dispose());
-                        } else {
-                            mesh.material.dispose();
-                        }
+                if (mesh.userData.originalMaterial) {
+                    // Clean up original material if it exists
+                    if (Array.isArray(mesh.userData.originalMaterial)) {
+                        mesh.userData.originalMaterial.forEach((m: THREE.Material) => m.dispose());
+                    } else {
+                        (mesh.userData.originalMaterial as THREE.Material).dispose();
                     }
                 }
+                disposeNode(scene, mesh); // Only pass scene, mesh
             });
+            chunkData.meshes = [];
         }
     });
 
-    // Clear data
+    // Clear the loaded chunk data
     isolatedLoadedChunkData = {};
     currentGeneratedChunkKeys = [];
+    
+    // Reset debug state
+    showDebugVisualization = false;
 
-    // Remove brush mesh
+    // Remove edit brush if it exists
     if (editBrushMesh) {
         scene.remove(editBrushMesh);
-        editBrushMesh.geometry.dispose();
-        (editBrushMesh.material as THREE.Material).dispose();
+        disposeNode(scene, editBrushMesh); // Only pass scene, mesh
         editBrushMesh = null;
     }
 }
 
-// Brush settings
 export function setBrushRadius(radius: number) {
     editBrushRadius = radius;
 }
@@ -200,4 +297,71 @@ export function getBrushShape() { return editBrushShape; }
 export function getBrushVerticality() { return editBrushVerticality; }
 export function getBrushMode() { return editBrushMode; }
 export function getLoadedChunkData() { return isolatedLoadedChunkData; }
-export function getGeneratedChunkKeys() { return currentGeneratedChunkKeys; } 
+export function getGeneratedChunkKeys() { return currentGeneratedChunkKeys; }
+
+/// <auto-fixed: linter, types, shadow, sun direction sync>
+export function updateTerrainLightDirection(direction?: THREE.Vector3) {
+    // Use window.terrainMaterial if available, otherwise local terrainMaterial
+    const mat = window.terrainMaterial || terrainMaterial;
+    if (!mat || !window.sunLight) return;
+    // Compute the light direction
+    let lightDirection: THREE.Vector3;
+    if (direction) {
+        lightDirection = direction.clone().normalize();
+    } else {
+        lightDirection = new THREE.Vector3();
+        window.sunLight.getWorldDirection(lightDirection);
+        lightDirection.normalize();
+    }
+    // Update the light direction uniform if it exists
+    if (mat.uniforms && mat.uniforms.sunDirection) {
+        mat.uniforms.sunDirection.value.copy(lightDirection);
+        mat.uniformsNeedUpdate = true;
+        console.log('[SHADOW DEBUG] Updated sunDirection uniform on main material:', lightDirection.toArray());
+    }
+    // Also update the custom depth material if present
+    if (window.terrainDepthMaterial && window.terrainDepthMaterial.uniforms && window.terrainDepthMaterial.uniforms.sunDirection) {
+        window.terrainDepthMaterial.uniforms.sunDirection.value.copy(lightDirection);
+        window.terrainDepthMaterial.uniformsNeedUpdate = true;
+        console.log('[SHADOW DEBUG] Updated sunDirection uniform on depth material:', lightDirection.toArray());
+    }
+}
+
+/**
+ * Verifies and updates shadow settings for the terrain
+ */
+export function verifyAndUpdateShadowSettings(mesh: THREE.Mesh) {
+    if (!mesh) return;
+    
+    // Ensure the mesh has the correct shadow settings
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    
+    // Log current shadow settings for debugging
+    let materialType = undefined;
+    let materialDefines = undefined;
+    if (!Array.isArray(mesh.material)) {
+        materialType = mesh.material.type;
+        materialDefines = mesh.material.defines ? Object.keys(mesh.material.defines) : [];
+    }
+    console.log('Terrain Shadow Settings:', {
+        castShadow: mesh.castShadow,
+        receiveShadow: mesh.receiveShadow,
+        material: {
+            type: materialType,
+            defines: materialDefines
+        },
+        geometry: {
+            hasNormals: !!mesh.geometry.attributes.normal,
+            hasTangents: !!mesh.geometry.attributes.tangent,
+            boundingBox: mesh.geometry.boundingBox,
+            boundingSphere: mesh.geometry.boundingSphere
+        }
+    });
+    
+    // Force shadow map update
+    if (window.sunLight?.shadow) {
+        window.sunLight.shadow.needsUpdate = true;
+        window.sunLight.shadow.camera.updateProjectionMatrix();
+    }
+}

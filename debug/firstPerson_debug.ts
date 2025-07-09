@@ -179,7 +179,24 @@ function setupColorPreview(container: HTMLElement, canvas: HTMLCanvasElement, co
 // --- Re-add Debug Button --- 
 const debugTerrainButton = document.createElement('button');
 debugTerrainButton.id = 'debug-terrain-button';
-debugTerrainButton.innerText = 'Toggle Debug Panel'; // New button text
+debugTerrainButton.innerText = 'Toggle Debug Panel';
+
+// Create container for isolated viewer
+const viewerContainer = document.createElement('div');
+viewerContainer.id = 'isolated-viewer-container';
+viewerContainer.style.cssText = `
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+`;
+document.body.appendChild(viewerContainer);
+
+// Setup stats for the isolated viewer
+setupStats();
+
 debugTerrainButton.style.position = 'fixed';
 debugTerrainButton.style.top = '60px'; // Adjust position if needed
 debugTerrainButton.style.left = '10px';

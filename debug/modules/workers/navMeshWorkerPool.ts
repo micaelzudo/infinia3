@@ -26,8 +26,8 @@ let processingTasks = new Map<string, NavMeshTask>();
  * Initialize the NavMesh worker pool and expose it to window.workerPool
  */
 export function initializeWorkerPool(): boolean {
-    if (isInitialized) {
-        console.warn('[NavMeshWorkerPool] Already initialized');
+    if (isInitialized || (typeof window !== 'undefined' && (window as any).workerPool)) {
+        console.warn('[NavMeshWorkerPool] Already initialized or workerPool already exists on window object');
         return true;
     }
 

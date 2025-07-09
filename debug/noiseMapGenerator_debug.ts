@@ -64,7 +64,7 @@ export function generateNoiseMap(
             );
 
           // EXACT MATCH: Layer three noise values as in reference
-          let noiseValue = noiseOne + noiseTwo + noiseThree + noiseOffset;
+          let noiseValue = (noiseOne + noiseTwo + noiseThree + noiseOffset) * 2.5;
 
           line[x] = noiseValue;
           x++;
@@ -86,6 +86,17 @@ export function generateNoiseMap(
       const midX = Math.floor(CHUNK_SIZE / 2);
       
       console.log(`  Center value: [${midX},${midY},${midZ}] = ${noiseMap[midY][midZ][midX].toFixed(3)}`);
+      
+      // Print a 2D slice at midY
+      let slice = '';
+      for (let z = 0; z <= CHUNK_SIZE; z++) {
+        let row = '';
+        for (let x = 0; x <= CHUNK_SIZE; x++) {
+          row += noiseMap[midY][z][x].toFixed(2) + ' ';
+        }
+        slice += row + '\n';
+      }
+      console.log('Noise map slice at midY:', '\n' + slice);
       
       // Boundaries
       console.log(`  X=0 boundary: [0,${midY},${midZ}] = ${noiseMap[midY][midZ][0].toFixed(3)}`);

@@ -170,13 +170,17 @@ export class WildernessSurvivalPanel implements WildernessInteractionProtocol {
     }
 
     private prepareWildernessScene(): void {
-        // Adjust scene lighting
-        const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
-        this.scene?.add(ambientLight);
-
-        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
-        directionalLight.position.set(10, 20, 10);
-        this.scene?.add(directionalLight);
+        // Use the existing sun light from the main scene
+        // No need to add new lights as we want a single source of truth from the sun
+        this.log(LogLevel.INFO, 'Using existing scene lighting from sun');
+        
+        // Ensure all meshes in the wilderness scene properly receive and cast shadows
+        this.scene?.traverse((child) => {
+            if (child instanceof THREE.Mesh) {
+                child.castShadow = true;
+                child.receiveShadow = true;
+            }
+        });
     }
 
     private initializeSubsystemUIs(): void {

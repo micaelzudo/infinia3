@@ -2415,6 +2415,11 @@ function animate() {
     }
     updatePhysics(); // Add physics update to render loop
 
+    // Update FPS stats
+    if (window.stats) {
+        window.stats.update();
+    }
+
     // Update chunk boundary labels if they exist
     if (scene.userData.updateLabels && Array.isArray(scene.userData.updateLabels)) {
         scene.userData.updateLabels.forEach((updateFn: Function) => {

@@ -90,6 +90,12 @@ export function editNoiseMapChunks(
     }
   }
 
+  // If baseNoiseMap is still null after attempting to generate it, abort.
+  if (!baseNoiseMap) {
+    console.error(`Failed to obtain or generate base noise map for ${baseChunkKey}. Edit aborted.`);
+    return [];
+  }
+
   let basePlayerEditMask =
     baseChunkKey in loadedChunks && loadedChunks[baseChunkKey].playerEditMask
       ? loadedChunks[baseChunkKey].playerEditMask

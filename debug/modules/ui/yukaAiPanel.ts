@@ -247,9 +247,10 @@ export function createYukaAIPanel(container: HTMLElement, options: YukaAIPanelOp
     rendererRef = options.renderer;
 
     // Defensive check for agent
+    // Only warn if an agent is provided but is invalid. Allow null for initial setup.
     const hasAgent = !!(options.agent && options.agent.uuid);
-    if (!hasAgent) {
-        console.warn('[YukaAIPanel] No valid agent found. UI will be shown, but agent-dependent controls will be disabled.');
+    if (options.agent !== null && !hasAgent) {
+        console.warn('[YukaAIPanel] Provided agent is invalid. UI will be shown, but agent-dependent controls will be disabled.');
     }
 
     // --- Agent Management Section ---

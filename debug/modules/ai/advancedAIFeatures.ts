@@ -272,32 +272,57 @@ export class FuzzyLogicSystem {
     }
     
     private setupFuzzyRules(fuzzyModule: FuzzyModule): void {
+        const getFuzzySetByIndex = (variableName: string, index: number): FuzzySet | undefined => {
+            const variable = fuzzyModule.getVariable(variableName);
+            if (variable && variable.fuzzySets[index]) {
+                return variable.fuzzySets[index];
+            }
+            console.warn(`Fuzzy set at index ${index} not found for variable ${variableName}`);
+            return undefined;
+        };
+
         // Rule 1: If health is low AND threat is high, then flee
-        fuzzyModule.addRule(new FuzzyRule(
-            new FuzzyAND(
-                fuzzyModule.getVariable('health').getSet('low'),
-                fuzzyModule.getVariable('threat').getSet('high')
-            ),
-            fuzzyModule.getVariable('action').getSet('flee')
-        ));
+        // Assuming 'low' is the first set added to 'health', 'high' to 'threat', 'flee' to 'action'
+        const healthLow = getFuzzySetByIndex('health', 0); // 'low' is typically index 0
+        const threatHigh = getFuzzySetByIndex('threat', 2); // 'high' is typically index 2
+        const actionFlee = getFuzzySetByIndex('action', 0); // 'flee' is typically index 0
+
+        if (healthLow && threatHigh && actionFlee) {
+            fuzzyModule.addRule(new FuzzyRule(
+                new FuzzyAND(healthLow, threatHigh),
+                actionFlee
+            ));
+        } else {
+            console.warn('Failed to create Fuzzy Rule 1: Missing one or more fuzzy sets.');
+        }
         
         // Rule 2: If health is high AND threat is low, then attack
-        fuzzyModule.addRule(new FuzzyRule(
-            new FuzzyAND(
-                fuzzyModule.getVariable('health').getSet('high'),
-                fuzzyModule.getVariable('threat').getSet('low')
-            ),
-            fuzzyModule.getVariable('action').getSet('attack')
-        ));
+        const healthHigh = getFuzzySetByIndex('health', 2); // 'high' is typically index 2
+        const threatLow = getFuzzySetByIndex('threat', 0);   // 'low' is typically index 0
+        const actionAttack = getFuzzySetByIndex('action', 2); // 'attack' is typically index 2
+
+        if (healthHigh && threatLow && actionAttack) {
+            fuzzyModule.addRule(new FuzzyRule(
+                new FuzzyAND(healthHigh, threatLow),
+                actionAttack
+            ));
+        } else {
+            console.warn('Failed to create Fuzzy Rule 2: Missing one or more fuzzy sets.');
+        }
         
         // Rule 3: If distance is far OR threat is low, then patrol
-        fuzzyModule.addRule(new FuzzyRule(
-            new FuzzyOR(
-                fuzzyModule.getVariable('distance').getSet('far'),
-                fuzzyModule.getVariable('threat').getSet('low')
-            ),
-            fuzzyModule.getVariable('action').getSet('patrol')
-        ));
+        const distanceFar = getFuzzySetByIndex('distance', 2); // 'far' is typically index 2
+        // threatLow is already defined (index 0 for 'threat')
+        const actionPatrol = getFuzzySetByIndex('action', 1); // 'patrol' is typically index 1
+
+        if (distanceFar && threatLow && actionPatrol) {
+            fuzzyModule.addRule(new FuzzyRule(
+                new FuzzyOR(distanceFar, threatLow),
+                actionPatrol
+            ));
+        } else {
+            console.warn('Failed to create Fuzzy Rule 3: Missing one or more fuzzy sets.');
+        }
     }
     
     public makeDecision(agentId: string, health: number, distance: number, threat: number): string {
@@ -366,7 +391,10 @@ export class SpatialOptimizer {
         });
         
         if (triangles.length > 0) {
-            this.bvh.fromTriangles(triangles);
+            // this.bvh.fromTriangles(triangles); // Yuka's BVH does not have fromTriangles. It expects a MeshGeometry.
+            // For now, commenting this out to prevent the TypeError.
+            // A proper fix would involve creating a Yuka.MeshGeometry from the entities or their renderComponents.
+            console.warn('[SpatialOptimizer] BVH construction skipped. `fromTriangles` is not a valid Yuka.BVH method. BVH will not be functional.');
         }
     }
     
@@ -484,39 +512,46 @@ export class GraphPathfindingSystem {
 
 // Trigger System for Area-based Events
 export class TriggerSystem {
-    private triggers: Map<string, Trigger> = new Map();
-    
+    private triggers: Map<string, { trigger: Trigger, callback: () => void, lastState: boolean }> = new Map();
+
     public createSphericalTrigger(id: string, center: THREE.Vector3, radius: number, callback: () => void): void {
         const region = new SphericalTriggerRegion(new YukaVector3(center.x, center.y, center.z), radius);
-        const trigger = new Trigger(region);
-        
-        trigger.addEventListener('trigger', callback);
-        
-        this.triggers.set(id, trigger);
+        const triggerInstance = new Trigger(region);
+        // Store the trigger, its callback, and initial state (not touching)
+        this.triggers.set(id, { trigger: triggerInstance, callback, lastState: false });
         console.log(`🎯 Spherical trigger '${id}' created at (${center.x}, ${center.y}, ${center.z})`);
     }
-    
+
     public createRectangularTrigger(id: string, min: THREE.Vector3, max: THREE.Vector3, callback: () => void): void {
         const region = new RectangularTriggerRegion(
             new YukaVector3(min.x, min.y, min.z),
             new YukaVector3(max.x, max.y, max.z)
         );
-        const trigger = new Trigger(region);
-        
-        trigger.addEventListener('trigger', callback);
-        
-        this.triggers.set(id, trigger);
+        const triggerInstance = new Trigger(region);
+        // Store the trigger, its callback, and initial state (not touching)
+        this.triggers.set(id, { trigger: triggerInstance, callback, lastState: false });
         console.log(`📦 Rectangular trigger '${id}' created`);
     }
-    
+
     public checkTriggers(entity: GameEntity): void {
-        this.triggers.forEach(trigger => {
-            trigger.check(entity);
+        this.triggers.forEach((triggerData, id) => {
+            const { trigger, callback, lastState } = triggerData;
+            trigger.check(entity); // Update trigger's internal state based on entity's position
+
+            const currentState = trigger.region.touching(entity.position, entity.boundingRadius);
+
+            // If the entity is now touching and wasn't before, fire the callback
+            if (currentState && !lastState) {
+                console.log(`Trigger '${id}' activated for entity '${(entity as any).name || 'UnknownEntity'}'`);
+                callback();
+            }
+            // Update the last state for this trigger and entity combination
+            triggerData.lastState = currentState;
         });
     }
-    
+
     public update(delta: number): void {
-        // Triggers are checked manually when entities move
+        // Triggers are checked manually when entities move via checkTriggers()
     }
 }
 

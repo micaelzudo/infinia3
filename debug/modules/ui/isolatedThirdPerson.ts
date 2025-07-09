@@ -27,6 +27,9 @@ import { addStandardChunkBoundaries, removeStandardChunkBoundaries } from './sta
 import type { Vector3 as SpacetimeVector3, InputState as SpacetimeInputState } from '../multiplayer/SpacetimeDBContext';
 import { useInfiniaMultiplayer, type InfiniaPlayerData } from '../multiplayer/InfiniaMultiplayerIntegration';
 
+// Import setupStats from sceneSetup
+import { setupStats } from '../world/sceneSetup';
+
 // Potentially your existing movement/collision system if you adapt Character.ts
 import { 
     updatePlayerMovementAndCollision, 

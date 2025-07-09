@@ -135,6 +135,22 @@ export function launchIsolatedEditorOverlay(miningDeps: MiningDebugDependencies,
 
     isolatedEditorOverlay = document.createElement('div');
     isolatedEditorOverlay.id = 'isolated-editor-overlay';
+    isolatedEditorOverlay.style.border = '2px solid purple';
+    isolatedEditorOverlay.style.backgroundColor = 'rgba(255, 0, 255, 0.1)';
+    isolatedEditorOverlay.style.position = 'absolute';
+    isolatedEditorOverlay.style.top = '0';
+    isolatedEditorOverlay.style.left = '0';
+    isolatedEditorOverlay.style.width = '100%';
+    isolatedEditorOverlay.style.height = '100%';
+    isolatedEditorOverlay.style.zIndex = '100'; // Ensure it's on top of other elements, but below stats
+
+    setupStats();
+
+    // Create Header/Title Bar
+    const header = document.createElement('div');
+    header.id = 'isolated-editor-header';
+    header.style.border = '1px solid orange';
+    header.style.backgroundColor = 'rgba(255, 165, 0, 0.2)';
 
     // Create Header/Title Bar
     const header = document.createElement('div');
@@ -164,6 +180,9 @@ export function launchIsolatedEditorOverlay(miningDeps: MiningDebugDependencies,
     // --- Create Main Content Area (Side Panel + Canvas) ---
     const editorContentArea = document.createElement('div');
     editorContentArea.id = 'isolated-editor-content-area'; // ID for CSS flex row layout
+    editorContentArea.style.border = '1px solid blue';
+    editorContentArea.style.backgroundColor = 'rgba(0, 0, 255, 0.1)';
+
     isolatedEditorOverlay.appendChild(editorContentArea);
 
     // --- Create Utilities Side Panel ---

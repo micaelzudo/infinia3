@@ -1,3 +1,9 @@
+html, body {
+    height: 100%;
+    margin: 0;
+    overflow: hidden; /* Prevent scrollbars from appearing */
+}
+
 /* --- debug/styles/debugPanel.css --- */
 
 /* --- General Debug Panel Structure --- */
@@ -418,7 +424,7 @@
     display: flex;
     flex-direction: row; /* Arrange side panel and canvas horizontally */
     flex-grow: 1;       /* Take remaining vertical space */
-    overflow: hidden;   /* Prevent internal scrolling */
+    /* overflow: hidden;   /* Prevent internal scrolling */
 }
 
 /* --- NEW: Utilities Side Panel --- */

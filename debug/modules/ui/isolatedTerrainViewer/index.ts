@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { NoiseLayers, Seed } from '../../../types_debug';
 import { 
     initCoreViewer, 
     cleanupCoreViewer, 
@@ -79,11 +80,38 @@ import {
     getTrueChunkBoundariesGroup,
     getWorldChunkBoundariesGroup
 } from './boundaries';
+import { DEFAULT_NOISE_LAYERS } from '../../../constants_debug';
 
 // Main initialization
 export function initIsolatedViewer(container: HTMLDivElement) {
     // Initialize core viewer
     initCoreViewer(container);
+    
+    // Start the animation loop
+    startAnimation();
+    
+    // Get the scene and generate terrain
+    const scene = getScene();
+    if (scene) {
+        console.log('Generating terrain...');
+        
+        // Use the correct default noise layers for smooth marching cubes
+        const noiseLayers: NoiseLayers = DEFAULT_NOISE_LAYERS;
+        
+        // Create a numeric seed
+        const seed: Seed = 12345;
+        
+        // Generate terrain with default parameters
+        generateTerrain({
+            noiseLayers: noiseLayers,
+            seed: seed,
+            compInfo: { topElements: null },
+            noiseScale: 1,
+            planetOffset: new THREE.Vector3()
+        });
+    } else {
+        console.error('Failed to get scene for terrain generation');
+    }
 
     // Initialize physics
     initPhysics();

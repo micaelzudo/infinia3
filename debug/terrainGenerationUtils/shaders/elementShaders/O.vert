@@ -1,19 +1,12 @@
-// O.vert - Gaseous Non-Metal type element
-varying vec3 vNormal;
+// Oxygen (O) - Godlike Vertex Shader
 varying vec3 vWorldPosition;
+varying vec3 vNormal;
 varying vec3 vViewDirection;
 
 void main() {
-    // Calculate world position
     vec4 worldPosition = modelMatrix * vec4(position, 1.0);
     vWorldPosition = worldPosition.xyz;
-    
-    // Calculate world normal
-    vec3 objectNormal = normalize(normal);
-    vNormal = normalize(mat3(modelMatrix) * objectNormal);
-    
-    // Calculate view direction
+    vNormal = normalize(normalMatrix * normal);
     vViewDirection = normalize(cameraPosition - worldPosition.xyz);
-    
-    gl_Position = projectionMatrix * viewMatrix * worldPosition;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }

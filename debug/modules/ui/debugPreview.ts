@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader';
 // Adjust these paths if they are incorrect for your structure
 import { PlanetCompositionInfo } from '../world/planetComposition';
 import { createUnifiedPlanetMaterial } from '../rendering/materials';
@@ -10,7 +11,6 @@ import { periodicTableElements } from '../../terrainGenerationUtils/elements.js'
 import { generateNoiseMap } from '../../noiseMapGenerator_debug';
 // Correctly import the exported function
 import { generateMesh as generateMeshVertices } from '../../meshGenerator_debug';
-import { disposeNode } from '../../disposeNode_debug'; // Import disposeNode
 // Import necessary types
 import type { NoiseMap, NoiseLayers, Seed } from '../../types_debug'; 
 import type { TopElementsData, VisualParams } from '../types/renderingTypes';
@@ -21,6 +21,292 @@ interface PeriodicElement {
     "Sym.": string;
     "Element": string;
     [key: string]: any; // Allow other properties
+}
+
+// --- Environment Map Configuration ---
+interface EnvironmentMapConfig {
+    name: string;
+    path: string;
+    thumbnail: string;
+    description: string;
+    displayName: string;
+    intensity: number;
+    rotation: number;
+    visible: boolean;
+    autoRotate: boolean;
+}
+
+// RGBE Loader for HDR textures
+const rgbeLoader = new RGBELoader();
+
+// Environment map state
+const envMapState = {
+    currentEnvMap: null as THREE.Texture | null,
+    pmremGenerator: null as THREE.PMREMGenerator | null,
+    rotation: 0,
+    autoRotate: false,
+    autoRotateSpeed: 0.5,
+    envMapRotation: 0 // Track environment map rotation for auto-rotation
+};
+
+const environmentMaps: EnvironmentMapConfig[] = [
+    {
+        name: 'studio',
+        displayName: 'Studio',
+        path: '/textures/environment/studio_small_03_1k.hdr',
+        thumbnail: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiB2aWV3Qm94PSIwIDAgMTAwIDEwMCI+CiAgPHJlY3Qgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiIGZpbGw9IiMyMjIiLz4KICA8Y2lyY2xlIGN4PSI1MCIgY3k9IjUwIiByPSIzMCIgZmlsbD0iIzQ0NCIvPgogIDx0ZXh0IHg9IjUwIiB5PSI1MCIgZm9udC1mYW1pbHk9IkFyaWFsIiBmb250LXNpemU9IjgiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGR5PSIuM2VtIj5TVFVESU88L3RleHQ+Cjwvc3ZnPg==',
+        description: 'Neutral studio lighting',
+        intensity: 1.0,
+        rotation: 0,
+        visible: true,
+        autoRotate: false
+    },
+    {
+        name: 'outdoor',
+        displayName: 'Outdoor',
+        path: '/textures/environment/kloppenheim_06_puresky_1k.hdr',
+        thumbnail: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiB2aWV3Qm94PSIwIDAgMTAwIDEwMCI+CiAgPHJlY3Qgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiIGZpbGw9IiM4OGNjZmYiLz4KICA8Y2lyY2xlIGN4PSIzMCIgY3k9IjMwIiByPSIxNSIgZmlsbD0iI2ZmYzEwMCIvPgogIDx0ZXh0IHg9IjcwIiB5PSI3MCIgZm9udC1mYW1pbHk9IkFyaWFsIiBmb250LXNpemU9IjgiIGZpbGw9IiMyMjIiPk9VVERPT1I8L3RleHQ+Cjwvc3ZnPg==',
+        description: 'Bright outdoor lighting with natural sunlight',
+        intensity: 1.2,
+        rotation: 0,
+        visible: true,
+        autoRotate: false
+    },
+    {
+        name: 'sunset',
+        displayName: 'Sunset',
+        path: '/textures/environment/dikhololo_night_1k.hdr',
+        thumbnail: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiB2aWV3Qm94PSIwIDAgMTAwIDEwMCI+CiAgPHJlY3Qgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiIGZpbGw9IiM0NDMzODgiLz4KICA8Y2lyY2xlIGN4PSIzMCIgY3k9IjMwIiByPSIxNSIgZmlsbD0iI2ZmODAwMCIvPgogIDx0ZXh0IHg9IjcwIiB5PSI3MCIgZm9udC1mYW1pbHk9IkFyaWFsIiBmb250LXNpemU9IjgiIGZpbGw9IiNmZmYiPlNVTlNFVDwvdGV4dD4KPC9zdmc+',
+        description: 'Warm sunset lighting with dramatic colors',
+        intensity: 1.5,
+        rotation: 0,
+        visible: true,
+        autoRotate: false
+    }
+];
+
+// --- Environment Map Functions ---
+function createEnvironmentMapUI(container: HTMLElement) {
+    const envMapContainer = document.createElement('div');
+    envMapContainer.style.padding = '10px';
+    envMapContainer.style.borderTop = '1px solid #444';
+    envMapContainer.style.marginTop = '10px';
+    
+    const title = document.createElement('h3');
+    title.textContent = 'Environment Map';
+    title.style.margin = '0 0 10px 0';
+    title.style.color = '#fff';
+    envMapContainer.appendChild(title);
+    
+    // Create grid container for thumbnails
+    const grid = document.createElement('div');
+    grid.style.display = 'grid';
+    grid.style.gridTemplateColumns = 'repeat(3, 1fr)';
+    grid.style.gap = '8px';
+    grid.style.marginBottom = '15px';
+    
+    // Add environment map thumbnails
+    environmentMaps.forEach((envMap) => {
+        const thumb = document.createElement('div');
+        thumb.style.cursor = 'pointer';
+        thumb.style.border = '2px solid #444';
+        thumb.style.borderRadius = '4px';
+        thumb.style.overflow = 'hidden';
+        thumb.style.transition = 'all 0.2s';
+        thumb.title = `${envMap.displayName}\n${envMap.description}`;
+        
+        thumb.innerHTML = `
+            <img src="${envMap.thumbnail}" style="width: 100%; height: 60px; object-fit: cover;" />
+            <div style="padding: 4px; font-size: 10px; text-align: center; color: #fff; background: #333;">
+                ${envMap.displayName}
+            </div>
+        `;
+        
+        thumb.addEventListener('click', () => {
+            // Load and apply the selected environment map
+            rgbeLoader.load(envMap.path, (texture) => {
+                applyEnvironmentMap(texture);
+                
+                // Update active state
+                grid.querySelectorAll('div').forEach((t) => {
+                    t.style.borderColor = '#444';
+                });
+                thumb.style.borderColor = '#4a9ff5';
+                
+                // Update intensity
+                if (intensitySlider) {
+                    intensitySlider.value = envMap.intensity.toString();
+                    if (intensityValue) {
+                        intensityValue.textContent = envMap.intensity.toFixed(1);
+                    }
+                }
+            });
+        });
+        
+        grid.appendChild(thumb);
+    });
+    
+    envMapContainer.appendChild(grid);
+    
+    // Add intensity control
+    const intensityContainer = document.createElement('div');
+    intensityContainer.style.marginBottom = '10px';
+    
+    const intensityLabel = document.createElement('div');
+    intensityLabel.textContent = 'Intensity: ';
+    intensityLabel.style.display = 'inline-block';
+    intensityLabel.style.width = '80px';
+    intensityLabel.style.color = '#fff';
+    
+    const intensityValue = document.createElement('span');
+    intensityValue.textContent = '1.0';
+    intensityValue.style.color = '#4a9ff5';
+    intensityValue.style.marginRight = '10px';
+    intensityValue.style.width = '30px';
+    intensityValue.style.display = 'inline-block';
+    intensityValue.style.textAlign = 'right';
+    
+    const intensitySlider = document.createElement('input');
+    intensitySlider.type = 'range';
+    intensitySlider.min = '0';
+    intensitySlider.max = '3';
+    intensitySlider.step = '0.1';
+    intensitySlider.value = '1.0';
+    intensitySlider.style.width = '150px';
+    intensitySlider.style.verticalAlign = 'middle';
+    
+    intensitySlider.addEventListener('input', (e) => {
+        const value = (e.target as HTMLInputElement).value;
+        intensityValue.textContent = parseFloat(value).toFixed(1);
+        
+        // Update all materials in the scene
+        if (mainPreviewScene) {
+            mainPreviewScene.traverse((child: THREE.Object3D) => {
+                if (child instanceof THREE.Mesh) {
+                    const materials = Array.isArray(child.material) 
+                        ? child.material 
+                        : [child.material];
+                        
+                    materials.forEach(mat => {
+                        if (mat instanceof THREE.MeshStandardMaterial) {
+                            mat.envMapIntensity = parseFloat(value);
+                            mat.needsUpdate = true;
+                        }
+                    });
+                }
+            });
+        }
+    });
+    
+    intensityContainer.appendChild(intensityLabel);
+    intensityContainer.appendChild(intensityValue);
+    intensityContainer.appendChild(intensitySlider);
+    envMapContainer.appendChild(intensityContainer);
+    
+    // Add auto-rotation controls
+    const rotationContainer = document.createElement('div');
+    rotationContainer.style.marginBottom = '10px';
+    
+    const autoRotateCheck = document.createElement('input');
+    autoRotateCheck.type = 'checkbox';
+    autoRotateCheck.id = 'envAutoRotate';
+    autoRotateCheck.style.marginRight = '8px';
+    
+    const autoRotateLabel = document.createElement('label');
+    autoRotateLabel.htmlFor = 'envAutoRotate';
+    autoRotateLabel.textContent = 'Auto-rotate';
+    autoRotateLabel.style.color = '#fff';
+    autoRotateLabel.style.marginRight = '15px';
+    
+    autoRotateCheck.addEventListener('change', (e) => {
+        envMapState.autoRotate = (e.target as HTMLInputElement).checked;
+    });
+    
+    const speedLabel = document.createElement('span');
+    speedLabel.textContent = 'Speed: ';
+    speedLabel.style.color = '#fff';
+    speedLabel.style.marginRight = '8px';
+    
+    const speedValue = document.createElement('span');
+    speedValue.textContent = '0.5';
+    speedValue.style.color = '#4a9ff5';
+    speedValue.style.marginRight = '8px';
+    speedValue.style.width = '30px';
+    speedValue.style.display = 'inline-block';
+    speedValue.style.textAlign = 'right';
+    
+    const speedSlider = document.createElement('input');
+    speedSlider.type = 'range';
+    speedSlider.min = '0.1';
+    speedSlider.max = '2';
+    speedSlider.step = '0.1';
+    speedSlider.value = '0.5';
+    speedSlider.style.width = '100px';
+    speedSlider.style.verticalAlign = 'middle';
+    
+    speedSlider.addEventListener('input', (e) => {
+        const value = (e.target as HTMLInputElement).value;
+        speedValue.textContent = parseFloat(value).toFixed(1);
+        envMapState.autoRotateSpeed = parseFloat(value);
+    });
+    
+    rotationContainer.appendChild(autoRotateCheck);
+    rotationContainer.appendChild(autoRotateLabel);
+    rotationContainer.appendChild(speedLabel);
+    rotationContainer.appendChild(speedValue);
+    rotationContainer.appendChild(speedSlider);
+    envMapContainer.appendChild(rotationContainer);
+    
+    container.appendChild(envMapContainer);
+}
+
+function applyEnvironmentMap(texture: THREE.Texture) {
+    if (!mainPreviewRenderer || !mainPreviewScene) {
+        console.warn('Cannot apply environment map: missing renderer or scene');
+        return;
+    }
+    
+    try {
+        // Create PMREM generator if it doesn't exist
+        if (!envMapState.pmremGenerator) {
+            envMapState.pmremGenerator = new THREE.PMREMGenerator(mainPreviewRenderer);
+            envMapState.pmremGenerator.compileEquirectangularShader();
+        }
+        
+        // Convert the equirectangular HDR texture to a cube map
+        const envMap = envMapState.pmremGenerator.fromEquirectangular(texture).texture;
+        
+        // Store the current environment map
+        envMapState.currentEnvMap = envMap;
+        
+        // Apply to scene
+        mainPreviewScene.environment = envMap;
+        mainPreviewScene.background = envMap;
+        
+        // Apply to all materials in the scene
+        mainPreviewScene.traverse((child: THREE.Object3D) => {
+            if (child instanceof THREE.Mesh) {
+                const materials = Array.isArray(child.material) 
+                    ? child.material 
+                    : [child.material];
+                    
+                materials.forEach(mat => {
+                    if (mat instanceof THREE.MeshStandardMaterial) {
+                        mat.envMap = envMap;
+                        mat.envMapIntensity = 1.0;
+                        mat.needsUpdate = true;
+                    }
+                });
+            }
+        });
+        
+        // Reset rotation when applying a new environment map
+        envMapState.rotation = 0;
+        
+        console.log('Successfully applied environment map');
+    } catch (error) {
+        console.error('Error applying environment map:', error);
+    }
 }
 
 // --- Module State ---
@@ -196,6 +482,27 @@ export function createDebugPreviewUI() {
     mainPreviewCanvas.style.display = 'block';
     canvasContainer.appendChild(mainPreviewCanvas);
     // --------------------------------------------------
+
+    // Controls Panel (Top of content area, above canvas and details)
+    const controlsPanel = document.createElement('div');
+    controlsPanel.id = 'debug-controls-panel';
+    Object.assign(controlsPanel.style, {
+        width: '100%',
+        padding: '12px',
+        backgroundColor: 'rgba(26, 32, 44, 0.9)',
+        borderRadius: '6px',
+        border: '1px solid #4a5568',
+        boxSizing: 'border-box',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '10px',
+        marginBottom: '15px',
+        flexShrink: '0'
+    });
+    
+    // Add environment map UI to controls panel
+    createEnvironmentMapUI(controlsPanel);
+    contentArea.appendChild(controlsPanel);
 
     // Back Panel for ALL Details (Inside Content Area)
     const detailsBackPanel = document.createElement('div');
@@ -625,8 +932,8 @@ export function setupDebugPreviewScene(
             flexShrink: '0'
         });
         const nameP = document.createElement('p');
-        const fullName = getFullNameFromSymbol(symbol);
-        nameP.innerText = `${fullName} (${symbol})`;
+        const elementName = getFullNameFromSymbol(symbol);
+        nameP.innerText = `${elementName} (${symbol})`;
         Object.assign(nameP.style, { margin: '0', fontWeight: '600', fontSize: '0.95em', color: '#e2e8f0' }); // Adjusted style
         headerDiv.appendChild(colorBox);
         headerDiv.appendChild(nameP);
@@ -696,6 +1003,7 @@ export function setupDebugPreviewScene(
                 symbols: [symbol, ...Array(MAX_SHADER_ELEMENTS-1).fill("")],
                 colors: [elementColor, ...Array(MAX_SHADER_ELEMENTS-1).fill(new THREE.Color(0x000000))],
                 weights: [1.0, ...Array(MAX_SHADER_ELEMENTS-1).fill(0.0)],
+                names: [elementName, ...Array(MAX_SHADER_ELEMENTS-1).fill("")],
                 visualParams: [elementVisualParams, ...Array(MAX_SHADER_ELEMENTS-1).fill({ metallic: 0.0, roughness: 1.0, patternIntensity: 0.0 })]
             }
         });
@@ -885,6 +1193,7 @@ function showZoomedSwatch(symbol: string, color: THREE.Color, visualParams: Visu
                 symbols: paddedSymbols,
                 colors: paddedColors,
                 weights: paddedWeights,
+                names: [...paddedSymbols], // Use paddedSymbols as names since they're already padded with empty strings
                 visualParams: paddedVisualParams
             };
             
@@ -1050,6 +1359,37 @@ export function renderDebugPreviewScene(mainLightDirection: THREE.Vector3, time:
             mainPreviewMesh.rotation.y += 0.005;
             mainPreviewMesh.rotation.x += 0.002;
         }
+        
+        // Handle environment map auto-rotation
+        if (envMapState.autoRotate && envMapState.currentEnvMap && mainPreviewScene) {
+            envMapState.rotation += 0.0005 * envMapState.autoRotateSpeed;
+            
+            // Handle background rotation if it's a texture
+            if (mainPreviewScene.background && mainPreviewScene.background instanceof THREE.Texture) {
+                mainPreviewScene.background.rotation = envMapState.rotation;
+            }
+            
+            // Handle environment map rotation
+            if (mainPreviewScene.environment) {
+                mainPreviewScene.environment.rotation = envMapState.rotation;
+            }
+            
+            // Update all materials with the environment map
+            mainPreviewScene.traverse((child) => {
+                if (child instanceof THREE.Mesh && child.material) {
+                    const materials = Array.isArray(child.material) ? child.material : [child.material];
+                    materials.forEach(mat => {
+                        if (mat instanceof THREE.MeshStandardMaterial && mat.envMap) {
+                            // Only update if the environment map is the current one
+                            if (mat.envMap === envMapState.currentEnvMap) {
+                                mat.envMap.rotation = envMapState.rotation;
+                                mat.needsUpdate = true;
+                            }
+                        }
+                    });
+                }
+            });
+        }
 
         console.log("[DebugPreview] renderDebugPreviewScene: Rendering main scene...");
         mainPreviewRenderer.render(mainPreviewScene, mainPreviewCamera);
@@ -1074,6 +1414,49 @@ export function renderDebugPreviewScene(mainLightDirection: THREE.Vector3, time:
 /**
  * Makes the debug preview UI visible.
  */
+/**
+ * Loads the default environment map
+ */
+function loadDefaultEnvironmentMap() {
+    if (environmentMaps.length > 0) {
+        const defaultEnvMap = environmentMaps[0];
+        console.log('Loading default environment map:', defaultEnvMap.name);
+        
+        rgbeLoader.load(
+            defaultEnvMap.path,
+            (texture) => {
+                applyEnvironmentMap(texture);
+                
+                // Update UI to reflect the active environment map
+                const grid = document.querySelector('#debug-controls-panel .env-map-grid');
+                if (grid && grid.firstChild) {
+                    // Reset all thumbnails
+                    grid.querySelectorAll('.env-map-thumb').forEach((el) => {
+                        const htmlEl = el as HTMLElement;
+                        htmlEl.style.borderColor = '#444';
+                    });
+                    
+                    // Highlight the first one
+                    const firstThumb = grid.firstChild as HTMLElement;
+                    firstThumb.style.borderColor = '#4a9ff5';
+                    
+                    // Update intensity slider
+                    const intensitySlider = document.querySelector('#debug-controls-panel .intensity-slider') as HTMLInputElement;
+                    const intensityValue = document.querySelector('#debug-controls-panel .intensity-value');
+                    if (intensitySlider && intensityValue) {
+                        intensitySlider.value = defaultEnvMap.intensity.toString();
+                        intensityValue.textContent = defaultEnvMap.intensity.toFixed(1);
+                    }
+                }
+            },
+            undefined,
+            (error) => {
+                console.error('Error loading default environment map:', error);
+            }
+        );
+    }
+}
+
 export function showDebugPreview() {
     console.log("showDebugPreview: Called. Current isVisible:", isVisible);
 
@@ -1086,6 +1469,11 @@ export function showDebugPreview() {
             return;
         }
         console.log("showDebugPreview: UI created successfully.", previewContainer);
+        
+        // Load default environment map after UI is created
+        setTimeout(() => {
+            loadDefaultEnvironmentMap();
+        }, 100);
     } else {
         console.log("showDebugPreview: UI container already exists.");
     }
@@ -1128,8 +1516,13 @@ export function showDebugPreview() {
 
         if (compInfo && compInfo.topElements && seed !== null && noiseLayers) {
             console.log("showDebugPreview: Setting up scene with isolatedTerrainViewer data.");
+            // Ensure compInfo has the required dominantElement property
+            const completeCompInfo = {
+                ...compInfo,
+                dominantElement: 'Si' // Default to Silicon if not present
+            };
             setupDebugPreviewScene(
-                compInfo,
+                completeCompInfo,
                 planetOffset || new THREE.Vector3(0, 0, 0),
                 'earth',
                 seed,
@@ -1318,25 +1711,42 @@ async function initializePendingSwatches() {
  * Call this when the debug preview is to be completely removed and reset.
  */
 export function cleanupDebugPreviewUI() {
-    console.log("cleanupDebugPreviewUI: Starting full cleanup (HTML and 3D).");
-    cleanupDebugPreviewUIContent(); // Clean up 3D resources first
-
-    // Remove the main container from DOM
-    if (previewContainer) {
-        if (previewContainer.parentElement) {
-            previewContainer.parentElement.removeChild(previewContainer);
-            console.log("cleanupDebugPreviewUI: Removed previewContainer from DOM.");
-        }
-        previewContainer = null;
+    console.log("cleanupDebugPreviewUI: Starting cleanup...");
+    
+    // Clean up 3D content first
+    cleanupDebugPreviewUIContent();
+    
+    // Clean up environment map resources
+    if (envMapState.currentEnvMap) {
+        envMapState.currentEnvMap.dispose();
+        envMapState.currentEnvMap = null;
     }
-    // Nullify other HTML element references
-    detailsContainer = null;
-    generalInfoContainer = null;
-    mainPreviewCanvas = null; // It's inside previewContainer, so removed with it.
-
-    isVisible = false; // Reset visibility state
-    console.log("cleanupDebugPreviewUI: Full cleanup complete. UI is fully reset.");
+    
+    if (envMapState.pmremGenerator) {
+        envMapState.pmremGenerator.dispose();
+        envMapState.pmremGenerator = null;
+    }
+    
+    // Reset environment map state
+    envMapState.rotation = 0;
+    envMapState.autoRotate = false;
+    envMapState.autoRotateSpeed = 0.5;
+    
+    // Remove the preview container from the DOM
+    if (previewContainer && previewContainer.parentNode) {
+        console.log("cleanupDebugPreviewUI: Removing preview container from DOM");
+        previewContainer.parentNode.removeChild(previewContainer);
+        previewContainer = null;
+    } else {
+        console.log("cleanupDebugPreviewUI: No preview container to remove");
+    }
+    
+    // Reset state
+    isVisible = false;
+    
+    console.log("cleanupDebugPreviewUI: Cleanup complete.");
 }
+
 export function hideDebugPreview() {
     if (previewContainer) {
         previewContainer.style.display = 'none';

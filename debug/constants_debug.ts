@@ -9,7 +9,7 @@ export const SEA_LEVEL = 0; // Example sea level
 
 export const SHARED_NOISE_SCALE = 0.1; // Explicit noise scale for materials
 
-export const DEFAULT_NOISE_LAYERS: NoiseLayers = [50, 25, 10];
+export const DEFAULT_NOISE_LAYERS: NoiseLayers = [20, 10, 5];
 
 export const storageKeys = {
   NOISE_LAYERS: "noise-layers",
