@@ -1153,6 +1153,8 @@ function generateTPLocalMesh(cx: number, cy: number, cz: number) {
 
         const newMesh = new THREE.Mesh(geometry, material);
         newMesh.name = `tp_chunk_${chunkKey}`;
+        newMesh.castShadow = true;
+        newMesh.receiveShadow = true;
         sceneRef.add(newMesh);
 
         tpChunkMeshes[chunkKey] = newMesh;

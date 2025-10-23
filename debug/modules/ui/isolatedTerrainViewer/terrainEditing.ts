@@ -311,6 +311,8 @@ function handleEdit(event: MouseEvent) {
             const mesh = new THREE.Mesh(geometry, material);
             mesh.position.set(cx * CHUNK_SIZE, cy * CHUNK_HEIGHT, cz * CHUNK_SIZE);
             mesh.name = `chunk_${chunkKey}`;
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
 
             // Update the loadedChunks map
             if (chunkData.mesh) {

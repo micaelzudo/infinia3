@@ -202,6 +202,8 @@ function createMeshFromBuffer(cx: number, cy: number, cz: number, chunkKey: stri
 
         // 2. Create Primary Mesh Object 
         mesh = new THREE.Mesh(geometry, material);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
         console.log(`[createMeshFromBuffer ${chunkKey}] Primary mesh object created from buffer.`);
 
     } catch (error) {
@@ -695,6 +697,8 @@ function handleWorkerPoolResult(data: WorkerResultObject) {
 
             const newMesh = new THREE.Mesh(geometry, material);
             newMesh.name = `fp_chunk_worker_${chunkKey}`;
+            newMesh.castShadow = true;
+            newMesh.receiveShadow = true;
             sceneRef.add(newMesh);
 
             chunkMeshesRef[chunkKey] = newMesh;
@@ -842,6 +846,8 @@ function generateLocalMesh(cx: number, cy: number, cz: number) {
         
         // Create primary mesh and add to scene
         const mesh = new THREE.Mesh(geometry, material);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
         mesh.frustumCulled = true; 
         if(sceneRef) sceneRef.add(mesh);
         

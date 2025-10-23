@@ -204,6 +204,8 @@ export class TerrainChunkManager {
         const newMesh = new THREE.Mesh(geometry, material);
         newMesh.name = "managed_chunk_" + chunkKey;
         newMesh.position.set(chunkX * CHUNK_SIZE, chunkY * CHUNK_HEIGHT, chunkZ * CHUNK_SIZE); // Position the mesh correctly in world space
+        newMesh.castShadow = true;
+        newMesh.receiveShadow = true;
 
         this.scene.add(newMesh);
         chunkData.mesh = newMesh;
