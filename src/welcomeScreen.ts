@@ -7,7 +7,7 @@ import { disposeNode } from './disposeNode';
 import { initializeDynamicPlanets, updatePlanets as updateDynamicPlanets, cleanupDynamicPlanets } from './dynamicPlanetManager'; // Import planet manager functions
 import { getPlanetGenerationParams } from '../debug/planetSelectorUI'; // ADDED
 import { cleanupIsolatedViewer } from '../debug/modules/ui/isolatedTerrainViewer'; // Keep for cleanup
-import { launchIsolatedEditorOverlay } from '../debug/modules/ui/mainDebugPanel'; // ADDED
+import { launchIsolatedEditorOverlay } from '../debug/modules/mainDebugPanel'; // ADDED
 
 // Variables to track welcome screen elements
 export let planetMeshes: THREE.Mesh[] = [];

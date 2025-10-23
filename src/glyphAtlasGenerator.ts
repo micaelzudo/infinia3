@@ -44,6 +44,12 @@ export function createGlyphAtlasTexture(
         return null;
     }
 
+    if (canvas.width === 0 || canvas.height === 0) {
+        canvas.width = 256;
+        canvas.height = 256;
+        console.warn('[UNIFIED_PREVIEW] Fixed zero-size canvas');
+    }
+
     // Clear canvas (transparent background)
     context.clearRect(0, 0, atlasWidth, atlasHeight);
 

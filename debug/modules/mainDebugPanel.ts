@@ -5,28 +5,27 @@ import Stats from 'stats.js'; // Import Stats type if needed, or just query DOM
 
 // Import functions to call from buttons
 import { showDebugPreview } from './ui/debugPreview'; // Correct relative path
-import { clearAllSavedTerrain } from '../../storageUtils_debug'; // Adjust path as needed
 
 // Import functions to populate sections (ASSUMED FILES)
 import { populateGenerationControls } from './debugGenerationPanel'; // Kept for generation section
-import { createMiningPanelTab, updateMiningPanelTab, type MiningTabDependencies } from './miningPanelTab'; // Import mining panel tab and MiningTabDependencies. THIS IS THE ONE TO USE.
+import { createMiningPanelTab, updateMiningPanelTab, type MiningTabDependencies } from './ui/miningPanelTab'; // Import mining panel tab and MiningTabDependencies. THIS IS THE ONE TO USE.
 import {
     initIsolatedViewer,
     cleanupIsolatedViewer,
     generateIsolatedTerrain,
     setupIsolatedEditing,
-    resetIsolatedView // <-- Import the new reset function
-} from './isolatedTerrainViewer'; // Import isolated viewer functions
+    resetIsolatedView
+} from './ui/isolatedTerrainViewer'; // Import isolated viewer functions
 import { CHUNK_SIZE } from '../../constants_debug'; // Import CHUNK_SIZE
 
 // Import CSS (Vite handles this)
 // import '../styles/debugPanel.css'; <<< NO - CSS linked in HTML
 
 // Import utility functions
-import { getElementByIdOrThrow, createSectionTitle, createTabs, updateSectionVisibility, setupTabbedSections } from './uiDebugUtils';
-import { toggleProceduralGenerationPanel } from './proceduralGenerationPanel'; 
-import { toggleInternalGridControlsPanel } from './internalGridControlsPanel';
-import { toggleYukaAIPanel } from './yukaAiPanel'; // Added import
+import { getElementByIdOrThrow, createSectionTitle, createTabs, updateSectionVisibility, setupTabbedSections } from './ui/uiDebugUtils';
+import { toggleProceduralGenerationPanel } from './ui/proceduralGenerationPanel'; 
+import { toggleInternalGridControlsPanel } from './ui/internalGridControlsPanel';
+import { toggleYukaAIPanel } from './ui/yukaAiPanel'; // Added import
 
 // Interface for the new dependencies object for mining debug
 interface MiningDebugDependencies {
@@ -152,9 +151,7 @@ export function launchIsolatedEditorOverlay(miningDeps: MiningDebugDependencies,
     header.style.border = '1px solid orange';
     header.style.backgroundColor = 'rgba(255, 165, 0, 0.2)';
 
-    // Create Header/Title Bar
-    const header = document.createElement('div');
-    header.id = 'isolated-editor-header';
+    
     const title = document.createElement('h4');
     title.textContent = 'Isolated Terrain Editor';
     header.appendChild(title);
@@ -552,7 +549,7 @@ export function createMainDebugPanelUI(
     clearTerrainButton.innerText = 'Clear Saved Terrain & Reload';
     clearTerrainButton.onclick = () => {
         if (confirm('Clear all saved terrain data and reload the page?')) {
-            clearAllSavedTerrain();
+            // clearAllSavedTerrain(); // REMOVED
             location.reload();
         }
     };

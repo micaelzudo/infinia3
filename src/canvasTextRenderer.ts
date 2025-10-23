@@ -71,6 +71,13 @@ export function createTextCanvas(
     // Add some noise for more alien tech feel
     applyTextureNoise(canvas, context, 0.05);
     
+    // After setting width/height for any canvas:
+    if (canvas.width === 0 || canvas.height === 0) {
+        canvas.width = 256;
+        canvas.height = 256;
+        console.warn('[UNIFIED_PREVIEW] Fixed zero-size canvas');
+    }
+    
     return canvas;
 }
 
@@ -270,6 +277,13 @@ export function createMultiFontAlienTextCanvas(
     
     // Add noise after all text is drawn
     applyTextureNoise(canvas, context, 0.05);
+    
+    // After setting width/height for any canvas:
+    if (canvas.width === 0 || canvas.height === 0) {
+        canvas.width = 256;
+        canvas.height = 256;
+        console.warn('[UNIFIED_PREVIEW] Fixed zero-size canvas');
+    }
     
     console.log(`  [CanvasTextRenderer] createMultiFontAlienTextCanvas END - Text: "${text}"`);
     return canvas;

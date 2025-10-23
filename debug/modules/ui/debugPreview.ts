@@ -1,1755 +1,1515 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader';
-// Adjust these paths if they are incorrect for your structure
-import { PlanetCompositionInfo } from '../world/planetComposition';
-import { createUnifiedPlanetMaterial } from '../rendering/materials';
-import { MAX_SHADER_ELEMENTS } from '../rendering/constants'; // MAX_SHADER_ELEMENTS is already imported correctly
-// Import element data
+import { loadShaderFile } from '../terrain/terrainshaderloader';
+// @ts-ignore
+import { planetTypes } from '../../terrainGenerationUtils/planettypes.js';
+// @ts-ignore
 import { periodicTableElements } from '../../terrainGenerationUtils/elements.js';
-// Import mesh generation utilities
-import { generateNoiseMap } from '../../noiseMapGenerator_debug';
-// Correctly import the exported function
-import { generateMesh as generateMeshVertices } from '../../meshGenerator_debug';
-// Import necessary types
-import type { NoiseMap, NoiseLayers, Seed } from '../../types_debug'; 
-import type { TopElementsData, VisualParams } from '../types/renderingTypes';
 
-// --- Type Definition for Element Data ---
-interface PeriodicElement {
-    "Z": number;
-    "Sym.": string;
-    "Element": string;
-    [key: string]: any; // Allow other properties
-}
+// --- UI Entry Point ---
+export function createDebugPreviewUI() {
+  // Remove any existing modal
+  let modal = document.getElementById('unified-shader-preview-modal');
+  if (modal) modal.remove();
+  // Modal container
+  modal = document.createElement('div');
+  modal.id = 'unified-shader-preview-modal';
+  modal.style.position = 'fixed';
+  modal.style.left = '50%';
+  modal.style.top = '50%';
+  modal.style.transform = 'translate(-50%, -50%)';
+  modal.style.width = '80vw';
+  modal.style.height = '90vh';
+  modal.style.background = 'rgba(20,22,30,0.98)';
+  modal.style.zIndex = '30000';
+  modal.style.display = 'flex';
+  modal.style.flexDirection = 'column';
+  modal.style.alignItems = 'center';
+  modal.style.justifyContent = 'flex-start';
+  modal.style.padding = '32px 40px 24px 40px';
+  modal.style.borderRadius = '24px';
+  modal.style.boxShadow = '0 8px 48px 0 rgba(0,0,0,0.28)';
+  modal.style.overflow = 'hidden';
 
-// --- Environment Map Configuration ---
-interface EnvironmentMapConfig {
-    name: string;
-    path: string;
-    thumbnail: string;
-    description: string;
-    displayName: string;
-    intensity: number;
-    rotation: number;
-    visible: boolean;
-    autoRotate: boolean;
-}
+  // Header
+  const header = document.createElement('h2');
+  header.innerText = 'Unified Element Shader Preview';
+  header.style.color = '#fff';
+  header.style.margin = '0 0 18px 0';
+  header.style.fontSize = '2.2em';
+  modal.appendChild(header);
 
-// RGBE Loader for HDR textures
-const rgbeLoader = new RGBELoader();
+  // --- Redesigned Element selection UI ---
+  const elementSection = document.createElement('div');
+  elementSection.style.width = '100%';
+  elementSection.style.maxWidth = 'none';
+  elementSection.style.background = 'rgba(30,32,44,0.98)';
+  elementSection.style.borderRadius = '16px';
+  elementSection.style.boxShadow = '0 2px 16px 0 rgba(0,0,0,0.18)';
+  elementSection.style.padding = '24px 32px 18px 32px';
+  elementSection.style.margin = '0 0 24px 0';
+  elementSection.style.display = 'flex';
+  elementSection.style.flexDirection = 'column';
+  elementSection.style.alignItems = 'flex-start';
+  elementSection.style.overflow = 'visible';
 
-// Environment map state
-const envMapState = {
-    currentEnvMap: null as THREE.Texture | null,
-    pmremGenerator: null as THREE.PMREMGenerator | null,
-    rotation: 0,
-    autoRotate: false,
-    autoRotateSpeed: 0.5,
-    envMapRotation: 0 // Track environment map rotation for auto-rotation
-};
+  const elementHeader = document.createElement('div');
+  elementHeader.innerText = 'Select Elements:';
+  elementHeader.style.fontWeight = 'bold';
+  elementHeader.style.fontSize = '1.3em';
+  elementHeader.style.color = '#b3e0ff';
+  elementHeader.style.marginBottom = '16px';
+  elementSection.appendChild(elementHeader);
 
-const environmentMaps: EnvironmentMapConfig[] = [
-    {
-        name: 'studio',
-        displayName: 'Studio',
-        path: '/textures/environment/studio_small_03_1k.hdr',
-        thumbnail: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiB2aWV3Qm94PSIwIDAgMTAwIDEwMCI+CiAgPHJlY3Qgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiIGZpbGw9IiMyMjIiLz4KICA8Y2lyY2xlIGN4PSI1MCIgY3k9IjUwIiByPSIzMCIgZmlsbD0iIzQ0NCIvPgogIDx0ZXh0IHg9IjUwIiB5PSI1MCIgZm9udC1mYW1pbHk9IkFyaWFsIiBmb250LXNpemU9IjgiIGZpbGw9IiNmZmYiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGR5PSIuM2VtIj5TVFVESU88L3RleHQ+Cjwvc3ZnPg==',
-        description: 'Neutral studio lighting',
-        intensity: 1.0,
-        rotation: 0,
-        visible: true,
-        autoRotate: false
-    },
-    {
-        name: 'outdoor',
-        displayName: 'Outdoor',
-        path: '/textures/environment/kloppenheim_06_puresky_1k.hdr',
-        thumbnail: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiB2aWV3Qm94PSIwIDAgMTAwIDEwMCI+CiAgPHJlY3Qgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiIGZpbGw9IiM4OGNjZmYiLz4KICA8Y2lyY2xlIGN4PSIzMCIgY3k9IjMwIiByPSIxNSIgZmlsbD0iI2ZmYzEwMCIvPgogIDx0ZXh0IHg9IjcwIiB5PSI3MCIgZm9udC1mYW1pbHk9IkFyaWFsIiBmb250LXNpemU9IjgiIGZpbGw9IiMyMjIiPk9VVERPT1I8L3RleHQ+Cjwvc3ZnPg==',
-        description: 'Bright outdoor lighting with natural sunlight',
-        intensity: 1.2,
-        rotation: 0,
-        visible: true,
-        autoRotate: false
-    },
-    {
-        name: 'sunset',
-        displayName: 'Sunset',
-        path: '/textures/environment/dikhololo_night_1k.hdr',
-        thumbnail: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiB2aWV3Qm94PSIwIDAgMTAwIDEwMCI+CiAgPHJlY3Qgd2lkdGg9IjEwMCIgaGVpZ2h0PSIxMDAiIGZpbGw9IiM0NDMzODgiLz4KICA8Y2lyY2xlIGN4PSIzMCIgY3k9IjMwIiByPSIxNSIgZmlsbD0iI2ZmODAwMCIvPgogIDx0ZXh0IHg9IjcwIiB5PSI3MCIgZm9udC1mYW1pbHk9IkFyaWFsIiBmb250LXNpemU9IjgiIGZpbGw9IiNmZmYiPlNVTlNFVDwvdGV4dD4KPC9zdmc+',
-        description: 'Warm sunset lighting with dramatic colors',
-        intensity: 1.5,
-        rotation: 0,
-        visible: true,
-        autoRotate: false
+  const elementList = document.createElement('div');
+  elementList.style.display = 'grid';
+  elementList.style.gridTemplateColumns = 'repeat(auto-fit, minmax(210px, 1fr))';
+  elementList.style.gap = '28px 32px';
+  elementList.style.maxHeight = '38vh';
+  elementList.style.overflowY = 'auto';
+  elementList.style.width = '100%';
+  elementList.style.background = 'none';
+  elementList.style.padding = '0';
+  elementList.style.margin = '0';
+
+  // Get all unique element symbols from the full periodic table
+  const allElements = periodicTableElements.map((e: any): string => e['Sym.']);
+  const checkboxes: Record<string, HTMLInputElement> = {};
+  // --- Swatch overlay modal for enlarged preview ---
+  let swatchOverlay: HTMLDivElement | null = null;
+  let swatchOverlayRenderer: THREE.WebGLRenderer | null = null;
+  let swatchOverlayAnimId: number | null = null;
+  let swatchOverlayMesh: THREE.Mesh | null = null;
+  let swatchOverlayMaterial: THREE.ShaderMaterial | null = null;
+  let swatchOverlayScene: THREE.Scene | null = null;
+  let swatchOverlayCamera: THREE.PerspectiveCamera | null = null;
+  let swatchOverlaySymbol: string | null = null;
+  function showSwatchOverlay(symbol: string, frag: string) {
+    // Clean up any previous overlay
+    if (swatchOverlay) {
+      swatchOverlay.remove();
+      swatchOverlay = null;
     }
-];
-
-// --- Environment Map Functions ---
-function createEnvironmentMapUI(container: HTMLElement) {
-    const envMapContainer = document.createElement('div');
-    envMapContainer.style.padding = '10px';
-    envMapContainer.style.borderTop = '1px solid #444';
-    envMapContainer.style.marginTop = '10px';
-    
-    const title = document.createElement('h3');
-    title.textContent = 'Environment Map';
-    title.style.margin = '0 0 10px 0';
-    title.style.color = '#fff';
-    envMapContainer.appendChild(title);
-    
-    // Create grid container for thumbnails
-    const grid = document.createElement('div');
-    grid.style.display = 'grid';
-    grid.style.gridTemplateColumns = 'repeat(3, 1fr)';
-    grid.style.gap = '8px';
-    grid.style.marginBottom = '15px';
-    
-    // Add environment map thumbnails
-    environmentMaps.forEach((envMap) => {
-        const thumb = document.createElement('div');
-        thumb.style.cursor = 'pointer';
-        thumb.style.border = '2px solid #444';
-        thumb.style.borderRadius = '4px';
-        thumb.style.overflow = 'hidden';
-        thumb.style.transition = 'all 0.2s';
-        thumb.title = `${envMap.displayName}\n${envMap.description}`;
-        
-        thumb.innerHTML = `
-            <img src="${envMap.thumbnail}" style="width: 100%; height: 60px; object-fit: cover;" />
-            <div style="padding: 4px; font-size: 10px; text-align: center; color: #fff; background: #333;">
-                ${envMap.displayName}
-            </div>
-        `;
-        
-        thumb.addEventListener('click', () => {
-            // Load and apply the selected environment map
-            rgbeLoader.load(envMap.path, (texture) => {
-                applyEnvironmentMap(texture);
-                
-                // Update active state
-                grid.querySelectorAll('div').forEach((t) => {
-                    t.style.borderColor = '#444';
-                });
-                thumb.style.borderColor = '#4a9ff5';
-                
-                // Update intensity
-                if (intensitySlider) {
-                    intensitySlider.value = envMap.intensity.toString();
-                    if (intensityValue) {
-                        intensityValue.textContent = envMap.intensity.toFixed(1);
-                    }
-                }
-            });
-        });
-        
-        grid.appendChild(thumb);
+    if (swatchOverlayRenderer) {
+      swatchOverlayRenderer.dispose();
+      swatchOverlayRenderer = null;
+    }
+    if (swatchOverlayAnimId) {
+      cancelAnimationFrame(swatchOverlayAnimId);
+      swatchOverlayAnimId = null;
+    }
+    swatchOverlay = document.createElement('div');
+    swatchOverlay.style.position = 'fixed';
+    swatchOverlay.style.left = '0';
+    swatchOverlay.style.top = '0';
+    swatchOverlay.style.width = '100vw';
+    swatchOverlay.style.height = '100vh';
+    swatchOverlay.style.background = 'rgba(10,12,20,0.85)';
+    swatchOverlay.style.zIndex = '40000';
+    swatchOverlay.style.display = 'flex';
+    swatchOverlay.style.alignItems = 'center';
+    swatchOverlay.style.justifyContent = 'center';
+    swatchOverlay.style.transition = 'opacity 0.15s';
+    swatchOverlay.style.opacity = '1';
+    swatchOverlay.style.cursor = 'pointer';
+    // Add explicit close button to overlay
+    const closeBtn = document.createElement('button');
+    closeBtn.innerText = 'Close';
+    closeBtn.style.position = 'absolute';
+    closeBtn.style.top = '24px';
+    closeBtn.style.right = '36px';
+    closeBtn.style.fontSize = '1.1em';
+    closeBtn.style.padding = '6px 18px';
+    closeBtn.style.cursor = 'pointer';
+    closeBtn.style.zIndex = '10';
+    closeBtn.style.background = 'rgba(30,32,44,0.98)';
+    closeBtn.style.color = '#fff';
+    closeBtn.style.border = '1.5px solid #444';
+    closeBtn.style.borderRadius = '8px';
+    closeBtn.style.boxShadow = '0 1px 8px 0 rgba(0,0,0,0.10)';
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (swatchOverlay) swatchOverlay.style.opacity = '0';
+      setTimeout(() => { if (swatchOverlay) swatchOverlay.remove(); swatchOverlay = null; }, 150);
     });
-    
-    envMapContainer.appendChild(grid);
-    
-    // Add intensity control
-    const intensityContainer = document.createElement('div');
-    intensityContainer.style.marginBottom = '10px';
-    
-    const intensityLabel = document.createElement('div');
-    intensityLabel.textContent = 'Intensity: ';
-    intensityLabel.style.display = 'inline-block';
-    intensityLabel.style.width = '80px';
-    intensityLabel.style.color = '#fff';
-    
-    const intensityValue = document.createElement('span');
-    intensityValue.textContent = '1.0';
-    intensityValue.style.color = '#4a9ff5';
-    intensityValue.style.marginRight = '10px';
-    intensityValue.style.width = '30px';
-    intensityValue.style.display = 'inline-block';
-    intensityValue.style.textAlign = 'right';
-    
-    const intensitySlider = document.createElement('input');
-    intensitySlider.type = 'range';
-    intensitySlider.min = '0';
-    intensitySlider.max = '3';
-    intensitySlider.step = '0.1';
-    intensitySlider.value = '1.0';
-    intensitySlider.style.width = '150px';
-    intensitySlider.style.verticalAlign = 'middle';
-    
-    intensitySlider.addEventListener('input', (e) => {
-        const value = (e.target as HTMLInputElement).value;
-        intensityValue.textContent = parseFloat(value).toFixed(1);
-        
-        // Update all materials in the scene
-        if (mainPreviewScene) {
-            mainPreviewScene.traverse((child: THREE.Object3D) => {
-                if (child instanceof THREE.Mesh) {
-                    const materials = Array.isArray(child.material) 
-                        ? child.material 
-                        : [child.material];
-                        
-                    materials.forEach(mat => {
-                        if (mat instanceof THREE.MeshStandardMaterial) {
-                            mat.envMapIntensity = parseFloat(value);
-                            mat.needsUpdate = true;
-                        }
-                    });
-                }
-            });
+    // Large preview area
+    const previewArea = document.createElement('div');
+    previewArea.style.width = 'min(600px, 50vw)';
+    previewArea.style.height = 'min(600px, 50vw)';
+    previewArea.style.maxWidth = '50vw';
+    previewArea.style.maxHeight = '50vw';
+    previewArea.style.background = '#181a22';
+    previewArea.style.borderRadius = '24px';
+    previewArea.style.boxShadow = '0 4px 32px 0 rgba(0,0,0,0.28)';
+    previewArea.style.display = 'flex';
+    previewArea.style.alignItems = 'center';
+    previewArea.style.justifyContent = 'center';
+    previewArea.style.position = 'relative';
+    swatchOverlay.appendChild(previewArea);
+    swatchOverlay.appendChild(closeBtn);
+    document.body.appendChild(swatchOverlay);
+    // Setup Three.js preview
+    swatchOverlayScene = new THREE.Scene();
+    swatchOverlayCamera = new THREE.PerspectiveCamera(40, 1, 0.1, 10);
+    swatchOverlayCamera.position.set(0, 0, 2.5);
+    swatchOverlayScene.add(new THREE.AmbientLight(0xffffff, 0.8));
+    const light = new THREE.DirectionalLight(0xffffff, 0.7);
+    light.position.set(2, 2, 2);
+    swatchOverlayScene.add(light);
+    const geometry = new THREE.BoxGeometry(1, 1, 1);
+    try {
+      swatchOverlayMaterial = new THREE.ShaderMaterial({
+        uniforms: { time: { value: 0.0 } },
+        vertexShader: `
+          varying vec3 vWorldPosition;
+          varying vec3 vNormal;
+          varying vec3 vViewDirection;
+          void main() {
+            vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+            vWorldPosition = worldPosition.xyz;
+            vNormal = normalize(normalMatrix * normal);
+            vViewDirection = normalize(cameraPosition - worldPosition.xyz);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: frag,
+      });
+    } catch (e) {
+      logSwatchShaderError(symbol + ' (overlay)', e, frag);
+    }
+    // Only create mesh if swatchOverlayMaterial is valid
+    swatchOverlayMesh = new THREE.Mesh(geometry, swatchOverlayMaterial || undefined);
+    swatchOverlayScene.add(swatchOverlayMesh);
+    swatchOverlayRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    swatchOverlayRenderer.setClearColor(0x222233, 0);
+    swatchOverlayRenderer.setSize(previewArea.clientWidth, previewArea.clientHeight);
+    swatchOverlayRenderer.domElement.style.width = '100%';
+    swatchOverlayRenderer.domElement.style.height = '100%';
+    previewArea.appendChild(swatchOverlayRenderer.domElement);
+    function animate() {
+      swatchOverlayAnimId = requestAnimationFrame(animate);
+      if (swatchOverlayMesh) {
+        swatchOverlayMesh.rotation.x += 0.01;
+        swatchOverlayMesh.rotation.y += 0.015;
+      }
+      if (swatchOverlayMaterial) swatchOverlayMaterial.uniforms.time.value = performance.now() * 0.001;
+      swatchOverlayRenderer!.render(swatchOverlayScene!, swatchOverlayCamera!);
+    }
+    animate();
+    swatchOverlaySymbol = symbol;
+    logSwatchShaderSource(symbol + ' (overlay)', frag);
+  }
+
+  // --- Failed swatch tracking ---
+  const failedSwatches = new Set<string>();
+  let failedSwatchList: HTMLDivElement | null = null;
+  function updateFailedSwatchList() {
+    if (!failedSwatchList) return;
+    failedSwatchList.innerHTML = '';
+    if (failedSwatches.size === 0) {
+      failedSwatchList.style.display = 'none';
+      return;
+    }
+    failedSwatchList.style.display = 'block';
+    const title = document.createElement('div');
+    title.innerText = 'Failed to load swatches:';
+    title.style.color = '#f77';
+    title.style.fontWeight = 'bold';
+    title.style.margin = '8px 0 2px 0';
+    failedSwatchList.appendChild(title);
+    failedSwatches.forEach(sym => {
+      if (!failedSwatchList) return;
+      const item = document.createElement('div');
+      item.innerText = sym;
+      item.style.color = '#fbb';
+      item.style.fontFamily = 'monospace';
+      failedSwatchList.appendChild(item);
+    });
+  }
+
+  allElements.forEach((symbol: string, i: number) => {
+    const label = document.createElement('label');
+    label.style.display = 'flex';
+    label.style.alignItems = 'center';
+    label.style.background = 'rgba(40,44,60,0.92)';
+    label.style.borderRadius = '8px';
+    label.style.padding = '4px 8px 4px 4px';
+    label.style.cursor = 'pointer';
+    label.style.gap = '7px';
+    label.style.fontSize = '1em';
+    label.style.color = '#e0e6f0';
+    label.style.transition = 'background 0.2s';
+    label.onmouseenter = () => label.style.background = 'rgba(60,80,120,0.92)';
+    label.onmouseleave = () => label.style.background = 'rgba(40,44,60,0.92)';
+
+    // Swatch container for 3D preview
+    const swatchContainer = document.createElement('span');
+    swatchContainer.style.display = 'inline-block';
+    swatchContainer.style.width = '80px';
+    swatchContainer.style.height = '80px';
+    swatchContainer.style.borderRadius = '16px';
+    swatchContainer.style.marginRight = '16px';
+    swatchContainer.style.border = '3px solid #222';
+    swatchContainer.style.background = '#222';
+    swatchContainer.style.position = 'relative';
+    swatchContainer.style.overflow = 'hidden';
+    label.appendChild(swatchContainer);
+
+    // Loading spinner
+    const spinner = document.createElement('div');
+    spinner.style.position = 'absolute';
+    spinner.style.top = '50%';
+    spinner.style.left = '50%';
+    spinner.style.transform = 'translate(-50%,-50%)';
+    spinner.style.width = '36px';
+    spinner.style.height = '36px';
+    spinner.style.border = '2px solid #888';
+    spinner.style.borderTop = '2px solid #333';
+    spinner.style.borderRadius = '50%';
+    spinner.style.animation = 'spin 1s linear infinite';
+    spinner.style.display = 'none';
+    swatchContainer.appendChild(spinner);
+    // Add keyframes for spinner
+    if (!document.getElementById('shader-preview-spinner-style')) {
+      const style = document.createElement('style');
+      style.id = 'shader-preview-spinner-style';
+      style.innerHTML = '@keyframes spin { 0%{transform:translate(-50%,-50%) rotate(0deg);} 100%{transform:translate(-50%,-50%) rotate(360deg);} }';
+      document.head.appendChild(style);
+    }
+
+    // Checkbox
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = true;
+    cb.value = symbol;
+    cb.style.accentColor = '#888';
+    cb.style.margin = '0 3px 0 0';
+    checkboxes[symbol] = cb;
+    label.appendChild(cb);
+
+    // Lookup full name and atomic number
+    let fullName = 'Unknown';
+    let atomicNumber = '-';
+    const elemInfo = periodicTableElements.find((e: any) => e['Sym.'] === symbol);
+    if (elemInfo) {
+      fullName = elemInfo['Element'] || 'Unknown';
+      atomicNumber = elemInfo['Z'] ? String(elemInfo['Z']) : '-';
+    }
+    // Symbol text
+    const symbolSpan = document.createElement('span');
+    symbolSpan.innerText = symbol;
+    symbolSpan.style.fontWeight = 'bold';
+    symbolSpan.style.letterSpacing = '0.5px';
+    symbolSpan.style.fontSize = '1.5em';
+    label.appendChild(symbolSpan);
+    // Name and index below
+    const infoDiv = document.createElement('div');
+    infoDiv.style.display = 'flex';
+    infoDiv.style.flexDirection = 'column';
+    infoDiv.style.alignItems = 'flex-start';
+    infoDiv.style.marginLeft = '8px';
+    infoDiv.style.lineHeight = '1.1';
+    // Full name
+    const nameSpan = document.createElement('span');
+    nameSpan.innerText = fullName;
+    nameSpan.style.fontSize = '1.1em';
+    nameSpan.style.color = '#b3e0ff';
+    // Index
+    const indexSpan = document.createElement('span');
+    indexSpan.innerText = `#${atomicNumber}`;
+    indexSpan.style.fontSize = '1em';
+    indexSpan.style.color = '#aaa';
+    infoDiv.appendChild(nameSpan);
+    infoDiv.appendChild(indexSpan);
+    label.appendChild(infoDiv);
+
+    // 3D preview logic
+    let swatchRenderer: THREE.WebGLRenderer | null = null;
+    let swatchAnimId: number | null = null;
+    let swatchMesh: THREE.Mesh | null = null;
+    let swatchScene: THREE.Scene | null = null;
+    let swatchCamera: THREE.PerspectiveCamera | null = null;
+    let swatchMaterial: THREE.ShaderMaterial | null = null;
+    let lastSymbol = '';
+    let lastFrag = '';
+    let isHovered = false;
+    // Static placeholder
+    const placeholder = document.createElement('div');
+    placeholder.style.width = '80px';
+    placeholder.style.height = '80px';
+    placeholder.style.display = 'flex';
+    placeholder.style.alignItems = 'center';
+    placeholder.style.justifyContent = 'center';
+    placeholder.style.background = '#222';
+    placeholder.style.color = '#888';
+    placeholder.style.fontSize = '0.95em';
+    placeholder.style.borderRadius = '16px';
+    placeholder.style.border = '3px solid #222';
+    placeholder.innerText = 'Hover\nto preview';
+    swatchContainer.appendChild(placeholder);
+
+    async function load3DPreview() {
+      // Clean up old renderer
+      if (swatchRenderer) {
+        swatchRenderer.dispose();
+        if (swatchRenderer.domElement.parentElement) swatchRenderer.domElement.parentElement.removeChild(swatchRenderer.domElement);
+        swatchRenderer = null;
+      }
+      if (swatchAnimId) {
+        cancelAnimationFrame(swatchAnimId);
+        swatchAnimId = null;
+      }
+      // Remove placeholder
+      if (placeholder.parentElement) placeholder.parentElement.removeChild(placeholder);
+      spinner.style.display = 'block';
+      // Load shader
+      let frag = '';
+      let failed = false;
+      try {
+        frag = await loadShaderFile(symbol);
+        if (!frag || !frag.includes('void main')) throw new Error('No main() in shader');
+        failedSwatches.delete(symbol);
+        // Reset swatch style if previously failed
+        swatchContainer.style.background = '#222';
+        swatchContainer.style.border = '3px solid #222';
+      } catch (e) {
+        frag = '';
+        failed = true;
+        failedSwatches.add(symbol);
+        logSwatchShaderError(symbol, e, frag);
+        // Mark swatch as failed visually
+        swatchContainer.style.background = '#a22';
+        swatchContainer.style.border = '3px solid #f33';
+      }
+      updateFailedSwatchList();
+      lastFrag = frag;
+      // Minimal vertex shader
+      const vert = `
+        varying vec3 vWorldPosition;
+        varying vec3 vNormal;
+        varying vec3 vViewDirection;
+        void main() {
+          vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+          vWorldPosition = worldPosition.xyz;
+          vNormal = normalize(normalMatrix * normal);
+          vViewDirection = normalize(cameraPosition - worldPosition.xyz);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }
-    });
-    
-    intensityContainer.appendChild(intensityLabel);
-    intensityContainer.appendChild(intensityValue);
-    intensityContainer.appendChild(intensitySlider);
-    envMapContainer.appendChild(intensityContainer);
-    
-    // Add auto-rotation controls
-    const rotationContainer = document.createElement('div');
-    rotationContainer.style.marginBottom = '10px';
-    
-    const autoRotateCheck = document.createElement('input');
-    autoRotateCheck.type = 'checkbox';
-    autoRotateCheck.id = 'envAutoRotate';
-    autoRotateCheck.style.marginRight = '8px';
-    
-    const autoRotateLabel = document.createElement('label');
-    autoRotateLabel.htmlFor = 'envAutoRotate';
-    autoRotateLabel.textContent = 'Auto-rotate';
-    autoRotateLabel.style.color = '#fff';
-    autoRotateLabel.style.marginRight = '15px';
-    
-    autoRotateCheck.addEventListener('change', (e) => {
-        envMapState.autoRotate = (e.target as HTMLInputElement).checked;
-    });
-    
-    const speedLabel = document.createElement('span');
-    speedLabel.textContent = 'Speed: ';
-    speedLabel.style.color = '#fff';
-    speedLabel.style.marginRight = '8px';
-    
-    const speedValue = document.createElement('span');
-    speedValue.textContent = '0.5';
-    speedValue.style.color = '#4a9ff5';
-    speedValue.style.marginRight = '8px';
-    speedValue.style.width = '30px';
-    speedValue.style.display = 'inline-block';
-    speedValue.style.textAlign = 'right';
-    
-    const speedSlider = document.createElement('input');
-    speedSlider.type = 'range';
-    speedSlider.min = '0.1';
-    speedSlider.max = '2';
-    speedSlider.step = '0.1';
-    speedSlider.value = '0.5';
-    speedSlider.style.width = '100px';
-    speedSlider.style.verticalAlign = 'middle';
-    
-    speedSlider.addEventListener('input', (e) => {
-        const value = (e.target as HTMLInputElement).value;
-        speedValue.textContent = parseFloat(value).toFixed(1);
-        envMapState.autoRotateSpeed = parseFloat(value);
-    });
-    
-    rotationContainer.appendChild(autoRotateCheck);
-    rotationContainer.appendChild(autoRotateLabel);
-    rotationContainer.appendChild(speedLabel);
-    rotationContainer.appendChild(speedValue);
-    rotationContainer.appendChild(speedSlider);
-    envMapContainer.appendChild(rotationContainer);
-    
-    container.appendChild(envMapContainer);
-}
-
-function applyEnvironmentMap(texture: THREE.Texture) {
-    if (!mainPreviewRenderer || !mainPreviewScene) {
-        console.warn('Cannot apply environment map: missing renderer or scene');
-        return;
+      `;
+      // Fallback fragment shader if load fails
+      if (!frag || !frag.includes('void main')) {
+        frag = `
+          precision highp float;
+          varying vec3 vWorldPosition;
+          varying vec3 vNormal;
+          varying vec3 vViewDirection;
+          uniform float time;
+          void main() {
+            gl_FragColor = vec4(0.5,0.5,0.5,1.0);
+          }
+        `;
+      }
+      // Setup scene
+      swatchScene = new THREE.Scene();
+      swatchCamera = new THREE.PerspectiveCamera(40, 1, 0.1, 10);
+      swatchCamera.position.set(0, 0, 2.5);
+      swatchScene.add(new THREE.AmbientLight(0xffffff, 0.8));
+      const light = new THREE.DirectionalLight(0xffffff, 0.7);
+      light.position.set(2, 2, 2);
+      swatchScene.add(light);
+      // Box geometry
+      const geometry = new THREE.BoxGeometry(1, 1, 1);
+      try {
+        swatchMaterial = new THREE.ShaderMaterial({
+          uniforms: { time: { value: 0.0 } },
+          vertexShader: vert,
+          fragmentShader: frag,
+        });
+      } catch (e) {
+        logSwatchShaderError(symbol, e, frag);
+      }
+      // Only create mesh if material is valid
+      swatchMesh = new THREE.Mesh(geometry, swatchMaterial || undefined);
+      swatchScene.add(swatchMesh);
+      // Renderer
+      swatchRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      swatchRenderer.setClearColor(0x222233, 0);
+      swatchRenderer.setSize(80, 80);
+      swatchRenderer.domElement.style.width = '80px';
+      swatchRenderer.domElement.style.height = '80px';
+      swatchRenderer.domElement.style.display = 'block';
+      swatchContainer.appendChild(swatchRenderer.domElement);
+      // Animate
+      function animateSwatch() {
+        swatchAnimId = requestAnimationFrame(animateSwatch);
+        if (swatchMesh) {
+          if (isHovered) {
+            swatchMesh.rotation.x += 0.01;
+            swatchMesh.rotation.y += 0.015;
+          }
+        }
+        if (swatchMaterial) swatchMaterial.uniforms.time.value = performance.now() * 0.001;
+        swatchRenderer!.render(swatchScene!, swatchCamera!);
+      }
+      animateSwatch();
+      spinner.style.display = 'none';
+      logSwatchShaderSource(symbol, frag);
     }
+    function unload3DPreview() {
+      if (swatchRenderer) {
+        swatchRenderer.dispose();
+        if (swatchRenderer.domElement.parentElement) swatchRenderer.domElement.parentElement.removeChild(swatchRenderer.domElement);
+        swatchRenderer = null;
+      }
+      if (swatchAnimId) {
+        cancelAnimationFrame(swatchAnimId);
+        swatchAnimId = null;
+      }
+      // Restore placeholder if not present
+      if (!placeholder.parentElement) swatchContainer.appendChild(placeholder);
+    }
+    // Only rotate mesh on hover
+    swatchContainer.addEventListener('mouseenter', () => {
+      isHovered = true;
+      load3DPreview();
+    });
+    swatchContainer.addEventListener('mouseleave', () => {
+      isHovered = false;
+      unload3DPreview();
+    });
+    // Swatch click for enlarged preview (stable, explicit close)
+    swatchContainer.addEventListener('click', () => {
+      if (lastFrag) showSwatchOverlay(symbol, lastFrag);
+    });
+    // Initial load
+    // Show placeholder by default
+
+    elementList.appendChild(label);
+  });
+  // --- Failed swatch list UI ---
+  failedSwatchList = document.createElement('div');
+  failedSwatchList.style.margin = '10px 0 0 0';
+  failedSwatchList.style.fontSize = '1em';
+  failedSwatchList.style.color = '#f77';
+  failedSwatchList.style.display = 'none';
+  if (failedSwatchList) elementSection.appendChild(failedSwatchList);
+  elementSection.appendChild(elementList);
+  modal.appendChild(elementSection);
+
+  // --- Shader Logging UI ---
+  const shaderLogSection = document.createElement('div');
+  shaderLogSection.style.width = '100%';
+  shaderLogSection.style.margin = '18px 0 0 0';
+  shaderLogSection.style.background = 'rgba(30,32,44,0.98)';
+  shaderLogSection.style.borderRadius = '12px';
+  shaderLogSection.style.boxShadow = '0 1px 8px 0 rgba(0,0,0,0.10)';
+  shaderLogSection.style.padding = '12px 18px 12px 18px';
+  shaderLogSection.style.display = 'flex';
+  shaderLogSection.style.flexDirection = 'column';
+  shaderLogSection.style.alignItems = 'flex-start';
+  shaderLogSection.style.gap = '8px';
+
+  const shaderLogHeader = document.createElement('div');
+  shaderLogHeader.innerText = 'Shader Logging:';
+  shaderLogHeader.style.fontWeight = 'bold';
+  shaderLogHeader.style.fontSize = '1.1em';
+  shaderLogHeader.style.color = '#b3e0ff';
+  shaderLogSection.appendChild(shaderLogHeader);
+
+  // --- Log copy controls ---
+  const logControls = document.createElement('div');
+  logControls.style.display = 'flex';
+  logControls.style.alignItems = 'center';
+  logControls.style.gap = '18px';
+  logControls.style.margin = '4px 0 0 0';
+
+  // Number input for message count
+  const msgCountLabel = document.createElement('label');
+  msgCountLabel.innerText = 'Messages:';
+  msgCountLabel.style.color = '#b3e0ff';
+  msgCountLabel.style.fontSize = '1em';
+  msgCountLabel.style.marginRight = '4px';
+  const msgCountInput = document.createElement('input');
+  msgCountInput.type = 'number';
+  msgCountInput.min = '1';
+  msgCountInput.max = '40';
+  msgCountInput.value = '40';
+  msgCountInput.style.width = '48px';
+  msgCountInput.style.marginRight = '8px';
+  msgCountInput.style.fontSize = '1em';
+  msgCountInput.style.background = '#222';
+  msgCountInput.style.color = '#fff';
+  msgCountInput.style.border = '1px solid #444';
+  msgCountInput.style.borderRadius = '4px';
+  msgCountInput.style.padding = '2px 4px';
+  logControls.appendChild(msgCountLabel);
+  logControls.appendChild(msgCountInput);
+
+  // Range input for percentage
+  const percentLabel = document.createElement('label');
+  percentLabel.innerText = 'Percent:';
+  percentLabel.style.color = '#b3e0ff';
+  percentLabel.style.fontSize = '1em';
+  percentLabel.style.marginLeft = '8px';
+  percentLabel.style.marginRight = '4px';
+  const percentInput = document.createElement('input');
+  percentInput.type = 'range';
+  percentInput.min = '1';
+  percentInput.max = '100';
+  percentInput.value = '100';
+  percentInput.style.width = '90px';
+  percentInput.style.marginRight = '8px';
+  logControls.appendChild(percentLabel);
+  logControls.appendChild(percentInput);
+  const percentValue = document.createElement('span');
+  percentValue.innerText = '100%';
+  percentValue.style.color = '#b3e0ff';
+  percentValue.style.fontSize = '1em';
+  logControls.appendChild(percentValue);
+  percentInput.oninput = () => {
+    percentValue.innerText = percentInput.value + '%';
+  };
+  shaderLogSection.appendChild(logControls);
+
+  const shaderLogArea = document.createElement('pre');
+  shaderLogArea.style.width = '100%';
+  shaderLogArea.style.maxHeight = '120px';
+  shaderLogArea.style.overflowY = 'auto';
+  shaderLogArea.style.background = '#181a22';
+  shaderLogArea.style.color = '#fbb';
+  shaderLogArea.style.fontSize = '0.98em';
+  shaderLogArea.style.fontFamily = 'monospace';
+  shaderLogArea.style.padding = '8px 12px';
+  shaderLogArea.style.borderRadius = '8px';
+  shaderLogArea.style.margin = '0';
+  shaderLogArea.style.whiteSpace = 'pre-wrap';
+  shaderLogArea.innerText = '';
+  shaderLogSection.appendChild(shaderLogArea);
+
+  elementSection.appendChild(shaderLogSection);
+
+  // --- Shader log relay logic ---
+  let shaderLogBuffer: string[] = [];
+  function logShaderError(msg: string) {
+    shaderLogBuffer.push(msg);
+    if (shaderLogBuffer.length > 40) shaderLogBuffer = shaderLogBuffer.slice(-40);
+    shaderLogArea.innerText = shaderLogBuffer.join('\n');
+    shaderLogArea.scrollTop = shaderLogArea.scrollHeight;
+  }
+
+  // Patch THREE.WebGLShader and ShaderMaterial to relay errors
+  if (!(window as any).__shaderLogPatched) {
+    (window as any).__shaderLogPatched = true;
+    const origOnError = THREE.WebGLShader && (THREE.WebGLShader as any).prototype && (THREE.WebGLShader as any).prototype.onError;
+    const origShaderMaterial = THREE.ShaderMaterial;
+    // Patch ShaderMaterial to catch errors (use Object.defineProperty to avoid read-only error)
+    Object.defineProperty(THREE, 'ShaderMaterial', {
+      configurable: true,
+      writable: true,
+      value: class extends origShaderMaterial {
+        constructor(...args: any[]) {
+          super(...args);
+          try {
+            // Try to force compilation to catch errors
+            if (typeof (this as any).onBeforeCompile === 'function') {
+              (this as any).onBeforeCompile({});
+            }
+          } catch (e: any) {
+            logShaderError('[ShaderMaterial] ' + (e?.message || e));
+          }
+        }
+      }
+    });
+    // Patch WebGLShader error logging
+    const origConsoleError = console.error;
+    console.error = function(...args: any[]) {
+      if (args && args.length && typeof args[0] === 'string' && args[0].includes('WebGL:')) {
+        logShaderError('[WebGL] ' + args.join(' '));
+      }
+      origConsoleError.apply(console, args);
+    };
+  }
+
+  // Also log errors from swatch/overlay preview creation
+  function logSwatchShaderError(symbol: string, error: any, frag: string) {
+    logShaderError(`[Swatch: ${symbol}] ${error?.message || error}`);
+    if (frag) logShaderError(`[Swatch: ${symbol}] Shader source:\n${frag}`);
+  }
+  function logSwatchShaderSource(symbol: string, frag: string) {
+    logShaderError(`[Swatch: ${symbol}] Compiling shader source:\n${frag}`);
+  }
+
+  // Load button
+  const loadBtn = document.createElement('button');
+  loadBtn.innerText = 'Load Preview';
+  loadBtn.style.fontSize = '1.2em';
+  loadBtn.style.margin = '8px 0 12px 0';
+  loadBtn.style.padding = '8px 24px';
+  loadBtn.style.cursor = 'pointer';
+  modal.appendChild(loadBtn);
+
+  // Status area
+  const status = document.createElement('div');
+  status.id = 'unified-shader-status';
+  status.style.color = '#fff';
+  status.style.fontFamily = 'monospace';
+  status.style.margin = '8px 0 12px 0';
+  modal.appendChild(status);
+
+  // Canvas area (hidden until loaded)
+    const canvasContainer = document.createElement('div');
+  canvasContainer.id = 'unified-shader-canvas-container';
+  canvasContainer.style.width = 'calc(100% - 32px)';
+  canvasContainer.style.height = '38vh';
+  canvasContainer.style.background = '#181a22';
+  canvasContainer.style.border = '1.5px solid #333';
+  canvasContainer.style.margin = '0 0 32px 0';
+  canvasContainer.style.display = 'none';
+  canvasContainer.style.borderRadius = '16px';
+  canvasContainer.style.boxShadow = '0 2px 16px 0 rgba(0,0,0,0.18)';
+    canvasContainer.style.overflow = 'hidden';
+  modal.appendChild(canvasContainer);
+
+  // Close button
+  const close = document.createElement('button');
+  close.innerText = 'Close';
+  close.style.position = 'absolute';
+  close.style.top = '16px';
+  close.style.right = '32px';
+  close.style.fontSize = '1.1em';
+  close.style.padding = '4px 16px';
+  close.style.cursor = 'pointer';
+  close.onclick = () => modal.remove();
+  modal.appendChild(close);
+
+  document.body.appendChild(modal);
+
+  // --- Load Preview Handler ---
+  loadBtn.onclick = async () => {
+    const selected = allElements.filter((e: string) => checkboxes[e].checked);
+    if (selected.length === 0) {
+      status.innerText = 'Select at least one element.';
+      return; 
+    }
+    
+    // Update button state
+    loadBtn.disabled = true;
+    loadBtn.innerText = 'Loading...';
+    loadBtn.style.opacity = '0.6';
     
     try {
-        // Create PMREM generator if it doesn't exist
-        if (!envMapState.pmremGenerator) {
-            envMapState.pmremGenerator = new THREE.PMREMGenerator(mainPreviewRenderer);
-            envMapState.pmremGenerator.compileEquirectangularShader();
-        }
-        
-        // Convert the equirectangular HDR texture to a cube map
-        const envMap = envMapState.pmremGenerator.fromEquirectangular(texture).texture;
-        
-        // Store the current environment map
-        envMapState.currentEnvMap = envMap;
-        
-        // Apply to scene
-        mainPreviewScene.environment = envMap;
-        mainPreviewScene.background = envMap;
-        
-        // Apply to all materials in the scene
-        mainPreviewScene.traverse((child: THREE.Object3D) => {
-            if (child instanceof THREE.Mesh) {
-                const materials = Array.isArray(child.material) 
-                    ? child.material 
-                    : [child.material];
-                    
-                materials.forEach(mat => {
-                    if (mat instanceof THREE.MeshStandardMaterial) {
-                        mat.envMap = envMap;
-                        mat.envMapIntensity = 1.0;
-                        mat.needsUpdate = true;
-                    }
-                });
-            }
-        });
-        
-        // Reset rotation when applying a new environment map
-        envMapState.rotation = 0;
-        
-        console.log('Successfully applied environment map');
+      status.innerText = '[UNIFIED_PREVIEW] Loading shaders for: ' + selected.join(', ');
+      canvasContainer.style.display = 'block';
+      await buildUnifiedPreview(selected, canvasContainer, status);
+      
+      // Success state
+      loadBtn.innerText = 'Reload Preview';
+      loadBtn.style.background = '#4a7c59';
     } catch (error) {
-        console.error('Error applying environment map:', error);
+      console.error('Error building unified preview:', error);
+      status.innerText = '[UNIFIED_PREVIEW] Error: ' + (error as Error).message;
+      
+      // Error state
+      loadBtn.innerText = 'Retry Load';
+      loadBtn.style.background = '#7c4a4a';
+    } finally {
+      loadBtn.disabled = false;
+      loadBtn.style.opacity = '1';
     }
-}
+  };
 
-// --- Module State ---
-let isVisible = false;
-let previewContainer: HTMLElement | null = null;
-let generalInfoContainer: HTMLElement | null = null;
-let detailsContainer: HTMLElement | null = null;
+  // Create percentage controls UI immediately when elements are selected
+  const controlsContainer = document.createElement('div');
+  controlsContainer.id = 'unified-controls-container';
+  controlsContainer.style.cssText = `
+    background: #2a2d3a;
+    border: 1px solid #444;
+    border-radius: 8px;
+    padding: 16px;
+    margin: 16px 0;
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+  `;
+  
+  const controlsTitle = document.createElement('h3');
+  controlsTitle.textContent = 'Element Mixing Percentages';
+  controlsTitle.style.cssText = `
+    color: #fff;
+    margin: 0 0 12px 0;
+    font-size: 14px;
+    font-weight: bold;
+  `;
+  controlsContainer.appendChild(controlsTitle);
 
-// Store current terrain parameters for swatch initialization
-let currentNoiseScale: number = 0.1;
-let currentPlanetOffset: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
+  // Create percentage sliders for each element
+  const elementPercentages: { [key: string]: number } = {};
+  const percentageSliders: { [key: string]: HTMLInputElement } = {};
+  const percentageLabels: { [key: string]: HTMLSpanElement } = {};
 
-// State for Main Preview
-let mainPreviewCanvas: HTMLCanvasElement | null = null;
-let mainPreviewRenderer: THREE.WebGLRenderer | null = null;
-let mainPreviewScene: THREE.Scene | null = null;
-let mainPreviewCamera: THREE.PerspectiveCamera | null = null;
-let mainPreviewLight: THREE.DirectionalLight | null = null;
-let mainPreviewMesh: THREE.Mesh | null = null;
-let mainPreviewControls: OrbitControls | null = null;
+  // Function to update controls visibility and create sliders
+  function updateControlsVisibility() {
+    const selected = allElements.filter((e: string) => checkboxes[e].checked);
+    if (selected.length > 0) {
+      controlsContainer.style.display = 'flex';
+      
+      // Clear existing controls
+      while (controlsContainer.children.length > 1) {
+        controlsContainer.removeChild(controlsContainer.lastChild!);
+      }
+      
+      // Create controls for selected elements
+      selected.forEach((symbol: string, index: number) => {
+        const elementContainer = document.createElement('div');
+        elementContainer.style.cssText = `
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          padding: 8px;
+          background: #1e2128;
+          border-radius: 6px;
+          margin-bottom: 4px;
+        `;
 
-// Add state for multiple swatch setups
-interface SwatchRenderSetup {
-    canvas: HTMLCanvasElement;
-    renderer: THREE.WebGLRenderer;
-    scene: THREE.Scene;
-    camera: THREE.PerspectiveCamera | THREE.OrthographicCamera; // Allow both types
-    light: THREE.DirectionalLight;
-    mesh: THREE.Mesh;
-}
-let swatchSetups: SwatchRenderSetup[] = [];
+        const elementLabel = document.createElement('span');
+        elementLabel.textContent = symbol;
+        elementLabel.style.cssText = `
+          color: #fff;
+          font-weight: bold;
+          min-width: 30px;
+          font-size: 12px;
+        `;
 
-// --- Temporary storage for deferred setup ---
-interface PendingSwatchSetup {
-    symbol: string;
-    color: THREE.Color;
-    swatchCanvasContainer: HTMLElement;
-    swatchCanvas: HTMLCanvasElement;
-    topElementsData: TopElementsData;
-}
-let pendingSwatchSetups: PendingSwatchSetup[] = [];
-
-// --- State for Zoomed Swatch Preview ---
-let zoomOverlay: HTMLDivElement | null = null;
-let zoomCanvas: HTMLCanvasElement | null = null;
-let zoomRenderer: THREE.WebGLRenderer | null = null;
-let zoomScene: THREE.Scene | null = null;
-let zoomCamera: THREE.PerspectiveCamera | null = null;
-let zoomMesh: THREE.Mesh | null = null;
-let zoomControls: OrbitControls | null = null; 
-let zoomAnimationFrameId: number | null = null;
-let isZoomVisible = false;
-// ----------------------------------------
-
-// Helper function to get full element name from symbol
-function getFullNameFromSymbol(symbol: string): string {
-    const elementData = periodicTableElements.find((el: PeriodicElement) => el["Sym."] === symbol);
-    return elementData ? elementData["Element"] : symbol; // Fallback to symbol if not found
-}
-
-/**
- * Creates the HTML elements for the preview UI panel (initially hidden).
- */
-export function createDebugPreviewUI() {
-    // --- Prevent Duplicates: Remove existing modal first ---
-    const existingModal = document.getElementById('debug-preview-modal');
-    if (existingModal) {
-        console.warn("Removing existing debug preview modal before creating a new one.");
-        existingModal.remove(); // Use remove() for modern browsers
-    }
-    previewContainer = null; // Ensure state is reset
-    // ------------------------------------------------------
-
-    // Main Modal Container
-    previewContainer = document.createElement('div');
-    previewContainer.id = 'debug-preview-modal';
-    Object.assign(previewContainer.style, {
-        position: 'fixed',
-        top: '50%',
-        left: '50%',
-        transform: 'translate(-50%, -50%)',
-        width: 'clamp(80vw, 900px, 90vw)', // More flexible width
-        height: 'clamp(80vh, 700px, 90vh)', // More flexible height
-        maxWidth: '1100px',
-        maxHeight: '850px',
-        backgroundColor: '#2d3748', // Consistent dark blue-gray
-        border: '1px solid #4a5568', // Consistent border
-        borderRadius: '8px',
-        zIndex: '20000',
-        display: 'none',
-        boxShadow: '0 15px 40px rgba(0,0,0,0.6)', // Consistent shadow
-        padding: '0', // Remove padding, handle internally
-        boxSizing: 'border-box',
-        flexDirection: 'column',
-        color: '#cbd5e0', // Consistent light text
-        overflow: 'hidden' // Prevent content overflow
-    });
-
-    // Create Header/Title Bar (Similar to Isolated Editor)
-    const header = document.createElement('div');
-    Object.assign(header.style, {
-        padding: '10px 18px', // Consistent padding
-        backgroundColor: '#1a202c', // Consistent dark header
-        borderBottom: '1px solid #4a5568', // Separator line
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexShrink: '0'
-    });
-    const title = document.createElement('h4'); // Use h4 for consistency
-    title.innerText = 'Planet Shader Preview';
-    title.style.margin = '0';
-    title.style.color = '#e2e8f0'; // Consistent off-white
-    title.style.fontWeight = '600'; // Semibold
-    header.appendChild(title);
-
-    // Close Button (Consistent Style)
-    const closeButton = document.createElement('button');
-    closeButton.innerText = '×';
-    closeButton.title = 'Close Shader Preview'; // Add tooltip
-    Object.assign(closeButton.style, {
-        backgroundColor: 'transparent',
-        color: '#a0aec0', // Consistent light gray
-        border: 'none',
-        borderRadius: '50%',
-        width: '28px',
-        height: '28px',
-        lineHeight: '26px',
-        textAlign: 'center',
-        cursor: 'pointer',
-        fontSize: '1.4em',
-        fontWeight: 'bold',
-        transition: 'color 0.2s ease, background-color 0.2s ease'
-    });
-    closeButton.onmouseover = () => { closeButton.style.color = '#fff'; closeButton.style.backgroundColor = '#e53e3e'; }; // Red hover
-    closeButton.onmouseout = () => { closeButton.style.color = '#a0aec0'; closeButton.style.backgroundColor = 'transparent'; };
-    closeButton.onclick = hideDebugPreview;
-    header.appendChild(closeButton);
-    previewContainer.appendChild(header);
-
-    // --- Main Content Area (Below Header) ---
-    const contentArea = document.createElement('div');
-    Object.assign(contentArea.style, {
-        padding: '15px 20px',
-        display: 'flex',
-        flexDirection: 'column',
-        flexGrow: '1', // Take remaining space
-        overflowY: 'auto', // Allow scrolling if needed
-        gap: '20px' // Add gap between canvas and details panel
-    });
-    previewContainer.appendChild(contentArea);
-    // --- END Main Content Area ---
-
-    // --- Container for the MAIN 3D Canvas (Inside Content Area) ---
-    const canvasContainer = document.createElement('div');
-    canvasContainer.id = 'debug-main-canvas-container';
-    Object.assign(canvasContainer.style, {
-        flexShrink: '0',
-        flexGrow: '1', // Let canvas grow more initially
-        position: 'relative',
-        minHeight: '250px', // Reduced min height slightly
-        backgroundColor: '#1a202c',
-        borderRadius: '6px',
-        border: '1px solid #4a5568',
-        overflow: 'hidden'
-    });
-    contentArea.appendChild(canvasContainer);
-
-    // Main Canvas for 3D rendering (inside its container)
-    mainPreviewCanvas = document.createElement('canvas');
-    mainPreviewCanvas.style.width = '100%';
-    mainPreviewCanvas.style.height = '100%';
-    mainPreviewCanvas.style.display = 'block';
-    canvasContainer.appendChild(mainPreviewCanvas);
-    // --------------------------------------------------
-
-    // Controls Panel (Top of content area, above canvas and details)
-    const controlsPanel = document.createElement('div');
-    controlsPanel.id = 'debug-controls-panel';
-    Object.assign(controlsPanel.style, {
-        width: '100%',
-        padding: '12px',
-        backgroundColor: 'rgba(26, 32, 44, 0.9)',
-        borderRadius: '6px',
-        border: '1px solid #4a5568',
-        boxSizing: 'border-box',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '10px',
-        marginBottom: '15px',
-        flexShrink: '0'
-    });
-    
-    // Add environment map UI to controls panel
-    createEnvironmentMapUI(controlsPanel);
-    contentArea.appendChild(controlsPanel);
-
-    // Back Panel for ALL Details (Inside Content Area)
-    const detailsBackPanel = document.createElement('div');
-    detailsBackPanel.id = 'debug-details-backpanel';
-    Object.assign(detailsBackPanel.style, {
-        width: '100%',
-        padding: '15px', // Uniform padding
-        backgroundColor: 'rgba(26, 32, 44, 0.7)',
-        borderRadius: '6px',
-        border: '1px solid #4a5568',
-        boxSizing: 'border-box',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '12px', // Increased gap between general info and cards
-        flexGrow: '0', // Don't grow, size based on content initially
-        flexShrink: '0' 
-    });
-    contentArea.appendChild(detailsBackPanel);
-
-    // General Info Section (Inside Back Panel)
-    generalInfoContainer = document.createElement('div');
-    generalInfoContainer.id = 'debug-general-info';
-    Object.assign(generalInfoContainer.style, {
-        display: 'flex',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: '10px 25px', // Adjusted gap
-        paddingBottom: '10px', // More padding below
-        borderBottom: '1px dashed #4a5568'
-    });
-    detailsBackPanel.appendChild(generalInfoContainer);
-
-    // Element Details Container (This will hold the cards)
-    detailsContainer = document.createElement('div');
-    detailsContainer.id = 'debug-details-container';
-    Object.assign(detailsContainer.style, {
-        width: '100%',
-        display: 'flex',
-        justifyContent: 'flex-start',
-        flexWrap: 'wrap',
-        gap: '12px', // Increased gap between cards
-        maxHeight: '200px', // Allow slightly more height
-        overflowY: 'auto',
-        padding: '5px' // Uniform padding
-    });
-    detailsBackPanel.appendChild(detailsContainer);
-
-    document.body.appendChild(previewContainer);
-    console.log("Debug Preview UI container created with updated styles.");
-    console.log("previewContainer element:", previewContainer);
-    
-    // Verify the container was properly created and added
-    if (previewContainer && document.getElementById('debug-preview-modal')) {
-        console.log("Debug Preview UI successfully created and added to DOM.");
-    } else {
-        console.error("Failed to create or add Debug Preview UI to DOM.");
-    }
-}
-
-/**
- * Handles window resize for the preview canvas.
- */
-function onPreviewResize() {
-    if (!isVisible) return;
-    
-    // --- Resize Main Preview ---
-    if (mainPreviewCanvas && mainPreviewRenderer && mainPreviewCamera) {
-        const container = mainPreviewCanvas.parentElement;
-        if (container) {
-            const width = container.clientWidth;
-            const height = container.clientHeight;
-            if (width > 0 && height > 0 && (mainPreviewCanvas.width !== width || mainPreviewCanvas.height !== height)) {
-                mainPreviewRenderer.setSize(width, height);
-                mainPreviewCamera.aspect = width / height;
-                mainPreviewCamera.updateProjectionMatrix();
-            }
-        }
-    }
-    // ---------------------------
-
-    // --- Resize Swatch Previews --- 
-    swatchSetups.forEach(setup => {
-        const canvas = setup.canvas;
-        const container = canvas.parentElement;
-        if (!container) return;
-
-        const width = container.clientWidth;
-        const height = container.clientHeight;
-
-        if (width > 0 && height > 0 && (canvas.width !== width || canvas.height !== height)) {
-            setup.renderer.setSize(width, height);
-            setup.renderer.setViewport(0, 0, width, height); // Also update viewport on resize
-            
-            const aspect = width / height;
-            if (setup.camera instanceof THREE.PerspectiveCamera) {
-                setup.camera.aspect = aspect;
-            }
-             else if (setup.camera instanceof THREE.OrthographicCamera) {
-                const orthoSize = 5; 
-                setup.camera.left = -orthoSize * aspect / 2;
-                setup.camera.right = orthoSize * aspect / 2;
-                setup.camera.top = orthoSize / 2;
-                setup.camera.bottom = -orthoSize / 2;
-             }
-             setup.camera.updateProjectionMatrix();
-        }
-    });
-}
-
-// Add resize listener
-window.addEventListener('resize', onPreviewResize);
-
-function cleanupDebugPreviewUIContent() {
-    console.log("cleanupDebugPreviewUIContent: Starting cleanup of 3D content.");
-
-    // Dispose main preview scene resources
-    if (mainPreviewRenderer) {
-        mainPreviewRenderer.dispose();
-        mainPreviewRenderer = null;
-        console.log("cleanupDebugPreviewUIContent: Disposed main preview renderer.");
-    }
-    if (mainPreviewScene) {
-        if (mainPreviewMesh) {
-            if (mainPreviewMesh.geometry) mainPreviewMesh.geometry.dispose();
-            if (mainPreviewMesh.material && !(mainPreviewMesh.material instanceof Array)) {
-                (mainPreviewMesh.material as THREE.Material).dispose();
-            }
-            mainPreviewScene.remove(mainPreviewMesh);
-            mainPreviewMesh = null;
-            console.log("cleanupDebugPreviewUIContent: Disposed and removed main preview mesh.");
-        }
-        // Removed invalid mainPreviewMesh.material assignment here
-        mainPreviewScene = null;
-        console.log("cleanupDebugPreviewUIContent: Nullified main preview scene.");
-    }
-    mainPreviewCamera = null; // Typically no dispose method, just dereference
-    mainPreviewLight = null;  // Typically no dispose method, just dereference
-
-    // Dispose swatch setups
-    if (swatchSetups && swatchSetups.length > 0) {
-        console.log(`cleanupDebugPreviewUIContent: Cleaning up ${swatchSetups.length} swatch setups.`);
-        swatchSetups.forEach((setup, index) => {
-            if (setup.renderer) setup.renderer.dispose();
-            if (setup.scene) {
-                setup.scene.traverse(object => {
-                    if (object instanceof THREE.Mesh) {
-                        if (object.geometry) object.geometry.dispose();
-                        if (object.material && !(object.material instanceof Array)) {
-                            (object.material as THREE.Material).dispose();
-                        }
-                    }
-                });
-            }
-            // Remove canvas from DOM if it's still there
-            if (setup.canvas && setup.canvas.parentElement) {
-                setup.canvas.parentElement.removeChild(setup.canvas);
-            }
-            console.log(`cleanupDebugPreviewUIContent: Cleaned swatch setup ${index}.`);
-        });
-        swatchSetups = []; // Clear the array
-    }
-
-    // Clear pending swatches as well, as their target containers might be gone
-    // or the context for their setup is no longer valid.
-    if (pendingSwatchSetups && pendingSwatchSetups.length > 0) {
-        console.log(`cleanupDebugPreviewUIContent: Clearing ${pendingSwatchSetups.length} pending swatch setups.`);
-        pendingSwatchSetups.forEach(pending => {
-            if (pending.container && pending.container.parentElement) {
-                // Optionally, clear the container's content if it was partially populated
-                // pending.container.innerHTML = ''; 
-            }
-        });
-        pendingSwatchSetups = [];
-    }
-
-    console.log("cleanupDebugPreviewUIContent: Finished cleanup of 3D content.");
-}
-
-/**
- * Sets up the Three.js scene, camera, renderer, lights, and meshes for the preview.
- * Assumes createDebugPreviewUI has been called and previewContainer exists and is visible.
- */
-export function setupDebugPreviewScene(
-    compInfo: PlanetCompositionInfo,
-    planetOffset: THREE.Vector3,
-    planetType: string,
-    seed: number | string,
-    noiseScale?: number
-) {
-    // Store parameters for swatch initialization
-    currentPlanetOffset = planetOffset;
-    currentNoiseScale = noiseScale || 0.1;
-    console.log(`setupDebugPreviewScene: Called. isVisible: ${isVisible}, previewContainer display: ${previewContainer?.style.display}`);
-    console.log("setupDebugPreviewScene with data:", { compInfo, planetOffset, planetType, seed });
-
-    if (!previewContainer) {
-        console.error("setupDebugPreviewScene: CRITICAL - previewContainer is null. UI not created or showDebugPreview not called first. Aborting scene setup.");
-        return;
-    }
-    if (previewContainer.style.display === 'none') {
-        console.warn("setupDebugPreviewScene: previewContainer is not visible (display: 'none'). Content might not render correctly or at all. Ensure showDebugPreview sets it to 'flex'.");
-        // Proceeding, but this is a warning sign.
-    }
-
-    // 1. Cleanup old 3D content (keeps HTML structure intact if already created by createDebugPreviewUI)
-    console.log("setupDebugPreviewScene: Cleaning up previous 3D resources (if any)...");
-    cleanupDebugPreviewUIContent(); // New function to only clean 3D, not HTML
-
-    // 2. Ensure DOM element references are fresh (in case they were somehow cleared, though they shouldn't be if createDebugPreviewUI isn't re-called)
-    // These should ideally be stable after initial createDebugPreviewUI call.
-    generalInfoContainer = document.getElementById('debug-general-info') as HTMLElement;
-    detailsContainer = document.getElementById('debug-details-container') as HTMLElement;
-    mainPreviewCanvas = previewContainer.querySelector('#debug-main-canvas-container canvas') as HTMLCanvasElement;
-
-    console.log("setupDebugPreviewScene: Container references:", {
-        previewContainer: !!previewContainer,
-        generalInfoContainer: !!generalInfoContainer,
-        detailsContainer: !!detailsContainer,
-        mainPreviewCanvas: !!mainPreviewCanvas
-    });
-
-    if (!generalInfoContainer || !detailsContainer || !mainPreviewCanvas) {
-        console.error("setupDebugPreviewScene: Essential UI elements (generalInfo, detailsContainer, or mainPreviewCanvas) not found. Aborting scene setup.");
-        // This might happen if createDebugPreviewUI failed or its structure changed.
-        return;
-    }
-    if (!compInfo || !compInfo.topElements) {
-        console.warn("setupDebugPreviewScene: Missing composition info. Cannot populate scene.", compInfo);
-        return;
-    }
-
-    console.log("setupDebugPreviewScene: Starting content population with valid containers and composition info...");
-
-    // --- Setup General Info Display --- 
-    if (generalInfoContainer) {
-        generalInfoContainer.innerHTML = '';
-        const infoStyle = { margin: '0', fontSize: '0.88em', color: '#a0aec0' }; // Consistent info style
-        const valueStyle = { fontWeight: '600', color: '#e2e8f0' }; // Consistent value style
-
-        const typeP = document.createElement('p');
-        Object.assign(typeP.style, infoStyle);
-        typeP.innerHTML = `Planet Type: <span style="font-weight:${valueStyle.fontWeight}; color:${valueStyle.color};">${planetType}</span>`;
-        generalInfoContainer.appendChild(typeP);
-
-        const seedP = document.createElement('p');
-        Object.assign(seedP.style, infoStyle);
-        seedP.innerHTML = `Seed: <span style="font-weight:${valueStyle.fontWeight}; color:${valueStyle.color}; word-break: break-all;">${String(seed)}</span>`; // Wrap seed
-        generalInfoContainer.appendChild(seedP);
+        const slider = document.createElement('input');
+        slider.type = 'range';
+        slider.min = '0';
+        slider.max = '100';
+        slider.value = index === 0 ? '100' : '0'; // First element gets 100%, others 0%
+        slider.style.cssText = `
+          flex: 1;
+          height: 6px;
+          background: #444;
+          border-radius: 3px;
+          outline: none;
+          cursor: pointer;
+          -webkit-appearance: none;
+        `;
         
-        const offsetP = document.createElement('p');
-        Object.assign(offsetP.style, infoStyle);
-        offsetP.innerHTML = `Offset: <span style="font-weight:${valueStyle.fontWeight}; color:${valueStyle.color};">[${planetOffset.toArray().map(v => v.toFixed(1)).join(', ')}]</span>`;
-        generalInfoContainer.appendChild(offsetP);
-
-        const dominantP = document.createElement('p');
-        Object.assign(dominantP.style, infoStyle);
-        const dominantSymbol = compInfo.dominantElement || 'N/A';
-        dominantP.innerHTML = `Dominant: <span style="font-weight:${valueStyle.fontWeight}; color:${valueStyle.color};">${getFullNameFromSymbol(dominantSymbol)} (${dominantSymbol})</span>`;
-        generalInfoContainer.appendChild(dominantP);
-    } else {
-        console.error("General info container is null, cannot add info!");
-    }
-    // ----------------------------------
-
-    // --- Setup MAIN Preview Scene --- 
-    if (mainPreviewCanvas) {
-        const width = mainPreviewCanvas.clientWidth;
-        const height = mainPreviewCanvas.clientHeight;
-
-        mainPreviewRenderer = new THREE.WebGLRenderer({ canvas: mainPreviewCanvas, antialias: true });
-        mainPreviewRenderer.setSize(width, height);
-        mainPreviewRenderer.setPixelRatio(window.devicePixelRatio);
-            mainPreviewRenderer.setClearColor(0xff0000, 1); // Bright red clear color for debugging
-            console.log('[DebugPreview] mainPreviewCanvas initial dimensions in setup:', { width, height, offsetWidth: mainPreviewCanvas.offsetWidth, offsetHeight: mainPreviewCanvas.offsetHeight });
-
-        mainPreviewScene = new THREE.Scene();
-        mainPreviewCamera = new THREE.PerspectiveCamera(75, width / height, 0.1, 1000); // Wider FoV, larger far plane
-        mainPreviewCamera.position.set(0, 2, 20); // Moved camera further back
-        mainPreviewCamera.lookAt(0, 0, 0); // Ensure it looks at the origin
-
-        mainPreviewLight = new THREE.DirectionalLight(0xffffff, 1.2);
-        mainPreviewLight.position.set(0.5, 0.8, 0.5).normalize();
-        mainPreviewScene.add(mainPreviewLight);
-        mainPreviewScene.add(new THREE.AmbientLight(0xaaaaee, 0.6));
-
-        const previewGeometry = new THREE.TorusKnotGeometry(4, 1.2, 128, 16);
-        // Use currentNoiseScale and currentPlanetOffset for the main preview material
-        const previewMaterial = createUnifiedPlanetMaterial(
-            compInfo.topElements, 
-            currentNoiseScale,      // Pass currentNoiseScale
-            currentPlanetOffset     // Pass currentPlanetOffset
-        );
-
-        // Explicitly set/update uniforms after material creation to be certain
-        if (previewMaterial.uniforms.planetOffset) {
-            previewMaterial.uniforms.planetOffset.value.copy(currentPlanetOffset);
-        } else {
-            console.warn("Main preview material does not have planetOffset uniform");
-        }
-        if (previewMaterial.uniforms.noiseScale) {
-            previewMaterial.uniforms.noiseScale.value = currentNoiseScale;
-        } else {
-            console.warn("Main preview material does not have noiseScale uniform");
-        }
-        // Ensure other critical uniforms are set if they exist and are not handled by createUnifiedPlanetMaterial overrides
-        // For example, if topElements were not deeply cloned or if shader expects direct array assignments:
-        if (previewMaterial.uniforms.elementColors && compInfo.topElements?.colors) {
-            const paddedColors = [...compInfo.topElements.colors];
-            while (paddedColors.length < MAX_SHADER_ELEMENTS) paddedColors.push(new THREE.Color(0x000000));
-            if (paddedColors.length > MAX_SHADER_ELEMENTS) paddedColors.length = MAX_SHADER_ELEMENTS;
-            previewMaterial.uniforms.elementColors.value = paddedColors;
-        }
-        if (previewMaterial.uniforms.elementWeights && compInfo.topElements?.weights) {
-            const paddedWeights = [...compInfo.topElements.weights];
-            while (paddedWeights.length < MAX_SHADER_ELEMENTS) paddedWeights.push(0.0);
-            if (paddedWeights.length > MAX_SHADER_ELEMENTS) paddedWeights.length = MAX_SHADER_ELEMENTS;
-            previewMaterial.uniforms.elementWeights.value = paddedWeights;
-        }
-        // Add similar explicit settings for metallic, roughness, patternIntensity if issues persist
-
-        previewMaterial.side = THREE.DoubleSide;
-        if (previewMaterial.uniforms.u_showInternalMaterial) {
-            previewMaterial.uniforms.u_showInternalMaterial.value = false;
-        }
-        previewMaterial.needsUpdate = true;
-
-        mainPreviewMesh = new THREE.Mesh(previewGeometry, previewMaterial);
-        mainPreviewMesh.name = "main_debug_preview_mesh";
-        mainPreviewMesh.position.set(0, 0, 0);
-        if (!mainPreviewScene.children.includes(mainPreviewMesh)) { // Ensure mesh is added
-            mainPreviewScene.add(mainPreviewMesh);
-        }
-        console.log('[DebugPreview] mainPreviewMesh position:', mainPreviewMesh.position);
-        console.log('[DebugPreview] mainPreviewMesh scale:', mainPreviewMesh.scale);
-        console.log('[DebugPreview] mainPreviewCamera position:', mainPreviewCamera.position);
-        mainPreviewScene.add(mainPreviewMesh);
-
-        // --- Instantiate OrbitControls --- 
-        if (mainPreviewCamera && mainPreviewRenderer) { 
-            mainPreviewControls = new OrbitControls(mainPreviewCamera, mainPreviewRenderer.domElement);
-            mainPreviewControls.enableDamping = true; 
-            mainPreviewControls.dampingFactor = 0.1;
-            mainPreviewControls.screenSpacePanning = false; 
-            mainPreviewControls.target.set(0, 0, 0); 
-            mainPreviewControls.update(); 
-        } else {
-            console.error("Camera or Renderer missing for OrbitControls setup.");
-        }
-    } else {
-        console.error("Main preview canvas not available for setup.");
-    }
-    // --------------------------------
-
-    // --- Create Element Cards with Swatches --- 
-    const topElements = compInfo.topElements!;
-    swatchSetups = []; // Reset the setups array
-    if (detailsContainer) detailsContainer.innerHTML = ''; // Clear container
-    else return; 
-
-    pendingSwatchSetups = []; // Clear pending setups before creating new ones
-
-    // Swatch Generation Params
-    const swatchChunkSize = 8; 
-    const swatchChunkHeight = 8;
-    const swatchNoiseLayers: [number, number, number] = [10, 5, 5];
-    const swatchSeed = 12345;
-    
-    // --- Card Detail Style Helper ---
-    const cardDetailStyle = { margin: '2px 0', fontSize: '0.8em', color: '#a0aec0', lineHeight: '1.4' }; // Updated style
-    // --------------------------------
-
-    for (let i = 0; i < topElements.symbols.length; i++) {
-        const symbol = topElements.symbols[i];
-        if (!symbol || topElements.colors[i].getHexString() === 'aaaaaa') continue;
-        console.log(`  -> Creating Card for element: ${symbol}`); 
-
-        const elementColor = topElements.colors[i];
-        const elementVisualParams = topElements.visualParams[i]; // Store for zoom
-
-        // 1. Create the Element Card Div (holds details + canvas)
-        const elementCard = document.createElement('div');
-        elementCard.className = 'debug-element-card';
-        Object.assign(elementCard.style, {
-            padding: '10px 12px', // Adjusted padding
-            backgroundColor: 'rgba(45, 55, 72, 0.8)', // Slightly different bg
-            borderRadius: '5px',
-            border: '1px solid #4a5568', // Consistent border
-            textAlign: 'left',
-            minWidth: '160px', // Slightly wider
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '6px', // Consistent gap
-            cursor: 'pointer' // Add pointer cursor to indicate hover action
+        // Add custom slider styling
+        slider.addEventListener('input', () => {
+          const value = parseFloat(slider.value);
+          const percentage = (value / 100) * 100;
+          slider.style.background = `linear-gradient(to right, #4a7c59 0%, #4a7c59 ${percentage}%, #444 ${percentage}%, #444 100%)`;
         });
+        
+        // Initialize slider background
+        slider.dispatchEvent(new Event('input'));
+        
+        slider.setAttribute('data-element', symbol); // Add data attribute for easy lookup
 
-        // --- Add Hover Listeners for Zoom --- 
-        elementCard.onmouseover = () => {
-            // Pass necessary info to the zoom function
-            showZoomedSwatch(symbol, elementColor, elementVisualParams);
+        const percentageLabel = document.createElement('span');
+        percentageLabel.textContent = slider.value + '%';
+        percentageLabel.style.cssText = `
+          color: #fff;
+          font-size: 12px;
+          min-width: 40px;
+          text-align: right;
+        `;
+
+        elementContainer.appendChild(elementLabel);
+        elementContainer.appendChild(slider);
+        elementContainer.appendChild(percentageLabel);
+        controlsContainer.appendChild(elementContainer);
+
+        // Store references
+        elementPercentages[symbol] = parseFloat(slider.value);
+        percentageSliders[symbol] = slider;
+        percentageLabels[symbol] = percentageLabel;
+
+        // Enhanced update handler with validation
+        slider.oninput = () => {
+          const newValue = parseFloat(slider.value);
+          elementPercentages[symbol] = newValue;
+          percentageLabels[symbol].textContent = newValue + '%';
+          
+          // Update element label color based on activity
+          if (newValue > 0) {
+            elementLabel.style.color = '#4a7c59'; // Green for active
+            elementLabel.style.fontWeight = 'bold';
+          } else {
+            elementLabel.style.color = '#888'; // Gray for inactive
+            elementLabel.style.fontWeight = 'normal';
+          }
+          
+          // Update total and validate
+          updateTotalPercentage();
+          
+          // Update shader if available
+          if ((window as any).currentUnifiedShader) {
+            (window as any).updateUnifiedShader();
+          }
         };
-        elementCard.onmouseout = (event) => {
-            // Check if the mouse is moving to the zoom overlay itself
-            if (zoomOverlay && event.relatedTarget instanceof Node && zoomOverlay.contains(event.relatedTarget)) {
-                return; // Don't hide if moving onto the zoom overlay
-            }
-            hideZoomedSwatch();
-        };
-        // ------------------------------------
-
-        // 2. Create HTML Details (Append directly to card)
         
-        // --- Header (Color Box + Name) --- 
-        const headerDiv = document.createElement('div');
-        Object.assign(headerDiv.style, { 
-            display: 'flex', 
-            alignItems: 'center', 
-            gap: '8px', 
-            marginBottom: '5px' // Adjust spacing
-        });
-        const colorBox = document.createElement('div');
-        Object.assign(colorBox.style, {
-            width: '16px', // Slightly larger
-            height: '16px',
-            backgroundColor: `#${topElements.colors[i].getHexString()}`,
-            border: '1px solid #718096', // Lighter border
-            borderRadius: '3px', 
-            flexShrink: '0'
-        });
-        const nameP = document.createElement('p');
-        const elementName = getFullNameFromSymbol(symbol);
-        nameP.innerText = `${elementName} (${symbol})`;
-        Object.assign(nameP.style, { margin: '0', fontWeight: '600', fontSize: '0.95em', color: '#e2e8f0' }); // Adjusted style
-        headerDiv.appendChild(colorBox);
-        headerDiv.appendChild(nameP);
-        elementCard.appendChild(headerDiv);
-        // ---------------------------------
+        // Initialize element label color
+        slider.dispatchEvent(new Event('input'));
+      });
 
-        // --- Weight, Metallic, Roughness, Pattern --- 
-        const weightP = document.createElement('p');
-        const weightPercent = (topElements.weights[i] * 100).toFixed(1);
-        weightP.innerText = `Weight: ${weightPercent}%`;
-        Object.assign(weightP.style, cardDetailStyle);
-        elementCard.appendChild(weightP); 
+      // Add total percentage display and balance button at the bottom
+      // Remove any existing total/balance controls
+      const oldTotal = document.getElementById('total-percentage-display');
+      if (oldTotal) oldTotal.remove();
+      const oldBalance = document.getElementById('balance-to-100-btn');
+      if (oldBalance) oldBalance.remove();
 
-        const metallicP = document.createElement('p');
-        metallicP.innerText = `Metallic: ${(topElements.visualParams[i]?.metallic ?? 0.5).toFixed(2)}`;
-        Object.assign(metallicP.style, cardDetailStyle);
-        elementCard.appendChild(metallicP); 
+      // Total percentage display
+      const totalDisplay = document.createElement('div');
+      totalDisplay.id = 'total-percentage-display';
+      totalDisplay.style.cssText = `
+        color: #fff;
+        font-size: 12px;
+        margin-top: 12px;
+        margin-bottom: 4px;
+        padding: 4px 8px;
+        background: #1e2128;
+        border-radius: 4px;
+        text-align: center;
+      `;
+      totalDisplay.textContent = 'Total: 100%';
+      controlsContainer.appendChild(totalDisplay);
 
-        const roughnessP = document.createElement('p');
-        roughnessP.innerText = `Roughness: ${(topElements.visualParams[i]?.roughness ?? 0.5).toFixed(2)}`;
-        Object.assign(roughnessP.style, cardDetailStyle);
-        elementCard.appendChild(roughnessP);
-        
-        const patternP = document.createElement('p');
-        patternP.innerText = `Pattern: ${(topElements.visualParams[i]?.patternIntensity ?? 0.0).toFixed(2)}`;
-        Object.assign(patternP.style, cardDetailStyle);
-        elementCard.appendChild(patternP); 
-        // -------------------------------------------
-
-        // 3. Create Swatch Canvas Container (inside card)
-        const swatchCanvasContainer = document.createElement('div');
-        Object.assign(swatchCanvasContainer.style, {
-            width: '120px', // Larger swatch area
-            height: '120px',
-            margin: '10px auto 0 auto', // Center and add margin
-            backgroundColor: '#1a202c', // Darker swatch bg
-            borderRadius: '4px',
-            border: '1px solid #4a5568', // Consistent border
-            overflow: 'hidden',
-            position: 'relative' 
-        });
-        elementCard.appendChild(swatchCanvasContainer);
-
-        // 4. Create Swatch Canvas (inside container)
-        const swatchCanvas = document.createElement('canvas');
-        swatchCanvas.id = `swatch-canvas-${symbol}`; 
-        Object.assign(swatchCanvas.style, {
-            display: 'block', 
-            width: '100%',   
-            height: '100%',  
-            position: 'absolute', 
-            top: '0',
-            left: '0'
-        });
-        swatchCanvasContainer.appendChild(swatchCanvas);
-        
-        // *** Append Card to DOM BEFORE setting up WebGL ***
-        detailsContainer.appendChild(elementCard);
-
-        // Store data for deferred setup (for small swatches)
-        pendingSwatchSetups.push({
-            symbol: symbol,
-            color: elementColor,
-            swatchCanvasContainer: swatchCanvasContainer,
-            swatchCanvas: swatchCanvas,
-            topElementsData: {
-                symbols: [symbol, ...Array(MAX_SHADER_ELEMENTS-1).fill("")],
-                colors: [elementColor, ...Array(MAX_SHADER_ELEMENTS-1).fill(new THREE.Color(0x000000))],
-                weights: [1.0, ...Array(MAX_SHADER_ELEMENTS-1).fill(0.0)],
-                names: [elementName, ...Array(MAX_SHADER_ELEMENTS-1).fill("")],
-                visualParams: [elementVisualParams, ...Array(MAX_SHADER_ELEMENTS-1).fill({ metallic: 0.0, roughness: 1.0, patternIntensity: 0.0 })]
+      // Balance button
+      const balanceButton = document.createElement('button');
+      balanceButton.id = 'balance-to-100-btn';
+      balanceButton.textContent = 'Balance to 100%';
+      balanceButton.style.cssText = `
+        background: #4a5568;
+        color: #fff;
+        border: none;
+        padding: 6px 12px;
+        border-radius: 4px;
+        font-size: 11px;
+        cursor: pointer;
+        margin-bottom: 8px;
+        margin-top: 2px;
+        width: 100%;
+      `;
+      balanceButton.onclick = () => {
+        const selected = allElements.filter((e: string) => checkboxes[e].checked);
+        if (selected.length > 0) {
+          const equalPercentage = 100 / selected.length;
+          selected.forEach((symbol: string) => {
+            const slider = document.querySelector(`input[type="range"][data-element="${symbol}"]`) as HTMLInputElement;
+            if (slider) {
+              slider.value = equalPercentage.toString();
+              elementPercentages[symbol] = equalPercentage;
+              percentageLabels[symbol].textContent = equalPercentage.toFixed(1) + '%';
             }
-        });
-    }
-    console.log(`🎨 Debug Preview Scene Setup: Main preview setup complete. Stored ${pendingSwatchSetups.length} swatches for deferred initialization.`);
-    
-    // Initialize swatches if the preview container is visible
-    if (previewContainer && previewContainer.style.display !== 'none') {
-        console.log("setupDebugPreviewScene: Calling initializePendingSwatches since modal is visible.");
-        initializePendingSwatches();
-    }
-}
-
-// --- Functions for Zoomed Swatch Preview ---
-
-function showZoomedSwatch(symbol: string, color: THREE.Color, visualParams: VisualParams | undefined) {
-    console.log(`[+] showZoomedSwatch START for ${symbol}`);
-    if (isZoomVisible || zoomOverlay) {
-        console.log(`[!] showZoomedSwatch ABORTED for ${symbol} - already visible or overlay exists.`);
-        return;
-    }
-    isZoomVisible = true;
-    console.log(`Showing zoomed swatch for: ${symbol}`);
-
-    // --- Create Overlay HTML ---
-    zoomOverlay = document.createElement('div');
-    zoomOverlay.id = 'debug-zoom-swatch-overlay';
-    Object.assign(zoomOverlay.style, {
-        position: 'fixed',
-        top: '50%',
-        left: '50%',
-        transform: 'translate(-50%, -50%)',
-        width: 'clamp(400px, 50vw, 600px)', // Size for the zoom view
-        height: 'clamp(400px, 50vh, 600px)',
-        backgroundColor: '#2d3748', 
-        border: '1px solid #4a5568',
-        borderRadius: '8px',
-        zIndex: '25000', // Higher than main preview
-        display: 'flex', 
-        flexDirection: 'column',
-        boxShadow: '0 10px 30px rgba(0,0,0,0.7)',
-        overflow: 'hidden'
-    });
-    // Hide zoom if clicking outside overlay (on the backdrop effectively)
-     zoomOverlay.onmouseleave = hideZoomedSwatch; // Hide if mouse leaves overlay too
-
-    // Header
-    const header = document.createElement('div');
-    Object.assign(header.style, {
-        padding: '8px 15px',
-        backgroundColor: '#1a202c',
-        borderBottom: '1px solid #4a5568',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexShrink: '0'
-    });
-    const title = document.createElement('h5');
-    title.textContent = `Zoom Preview: ${getFullNameFromSymbol(symbol)} (${symbol})`;
-    title.style.margin = '0';
-    title.style.color = '#e2e8f0';
-    title.style.fontWeight = '500';
-    header.appendChild(title);
-
-    const closeButton = document.createElement('button');
-    closeButton.innerText = '×';
-    closeButton.title = 'Close Zoom Preview';
-    Object.assign(closeButton.style, { /* ... Use consistent close button style ... */ 
-        backgroundColor: 'transparent', color: '#a0aec0', border: 'none', borderRadius: '50%',
-        width: '24px', height: '24px', lineHeight: '22px', textAlign: 'center',
-        cursor: 'pointer', fontSize: '1.3em', fontWeight: 'bold', 
-        transition: 'color 0.2s ease, background-color 0.2s ease'
-    });
-    closeButton.onmouseover = () => { closeButton.style.color = '#fff'; closeButton.style.backgroundColor = '#e53e3e'; };
-    closeButton.onmouseout = () => { closeButton.style.color = '#a0aec0'; closeButton.style.backgroundColor = 'transparent'; };
-    closeButton.onclick = hideZoomedSwatch;
-    header.appendChild(closeButton);
-    zoomOverlay.appendChild(header);
-
-    // Canvas Container
-    const canvasContainer = document.createElement('div');
-    canvasContainer.style.flexGrow = '1';
-    canvasContainer.style.position = 'relative';
-    canvasContainer.style.overflow = 'hidden';
-    zoomOverlay.appendChild(canvasContainer);
-
-    // Canvas
-    zoomCanvas = document.createElement('canvas');
-    zoomCanvas.style.display = 'block';
-    zoomCanvas.style.width = '100%';
-    zoomCanvas.style.height = '100%';
-    canvasContainer.appendChild(zoomCanvas);
-
-    document.body.appendChild(zoomOverlay);
-    // --------------------------
-
-    // --- Initialize Three.js for Zoom AFTER appending to DOM ---
-    requestAnimationFrame(() => {
-        console.log(`[+] showZoomedSwatch rAF START for ${symbol}`);
-        
-        // --- RACE CONDITION FIX --- 
-        if (!isZoomVisible) { 
-            console.log(`[!] showZoomedSwatch rAF ABORTED for ${symbol} - Zoom is no longer visible (mouse likely moved out).`);
-            // No need to call hideZoomedSwatch here, it should have already been called or is in progress.
-            return; 
+          });
+          updateTotalPercentage();
+          if ((window as any).currentUnifiedShader) {
+            (window as any).updateUnifiedShader();
+          }
         }
-        // --------------------------
+      };
+      controlsContainer.appendChild(balanceButton);
 
-        if (!zoomCanvas || !canvasContainer) {
-             console.log(`[!] showZoomedSwatch rAF ABORTED for ${symbol} - canvas or container missing.`);
-             hideZoomedSwatch(); // Ensure cleanup if elements somehow vanished differently
-             return;
-        }
-        try {
-            const width = canvasContainer.clientWidth;
-            const height = canvasContainer.clientHeight;
-            if (width <= 0 || height <= 0) {
-                 console.warn("Zoom canvas container has no dimensions yet.");
-                 hideZoomedSwatch();
-                 return; 
-            }
-
-            // --- Renderer, Scene, Camera, Lights --- 
-            zoomRenderer = new THREE.WebGLRenderer({ canvas: zoomCanvas, antialias: true });
-            zoomRenderer.setSize(width, height);
-            zoomRenderer.setPixelRatio(window.devicePixelRatio);
-            zoomRenderer.setClearColor(0x1a1c20, 1);
-            zoomRenderer.outputEncoding = THREE.sRGBEncoding;
-
-            zoomScene = new THREE.Scene();
-            const aspect = width / height;
-            zoomCamera = new THREE.PerspectiveCamera(50, aspect, 0.1, 100);
-            zoomCamera.position.set(15, 15, 15); // Adjust camera for terrain view
-            zoomCamera.lookAt(0,0,0);
-
-            const zoomLight = new THREE.DirectionalLight(0xffffff, 1.0);
-            zoomLight.position.set(0.5, 1, 1).normalize();
-            zoomScene.add(zoomLight);
-            zoomScene.add(new THREE.AmbientLight(0xcccccc, 0.7));
-            // ----------------------------------------
-
-            // --- Generate Small Terrain for Preview --- 
-            console.log(`   -> Zoom Swatch ${symbol}: Generating preview terrain...`);
-            // Fixed parameters for preview noise/mesh
-            const previewNoiseLayers: NoiseLayers = [20, 10, 5]; // Correct type, adjust values for small preview
-            const previewSeed: Seed = 12345; // Correct type
-            
-            // Corrected generateNoiseMap call (6 arguments max)
-            const previewNoiseMap: NoiseMap = generateNoiseMap(0, 0, 0, previewNoiseLayers, previewSeed, false);
-
-            // const previewVertices = generateMeshVertices(0, 0, 0, { noiseMap: previewNoiseMap }, true);
-            // if (!previewVertices || previewVertices.length === 0) {
-            //     throw new Error("Zoom preview mesh generation failed.");
-            // }
-
-            // const zoomGeometry = new THREE.BufferGeometry();
-            // zoomGeometry.setAttribute('position', new THREE.BufferAttribute(previewVertices, 3));
-            // zoomGeometry.computeVertexNormals(); 
-
-            const zoomGeometry = generateMeshVertices(0, 0, 0, { noiseMap: previewNoiseMap }, true);
-            if (!zoomGeometry || !zoomGeometry.getAttribute('position') || (zoomGeometry.getAttribute('position') as THREE.BufferAttribute).count === 0) {
-                throw new Error("Zoom preview mesh generation failed or returned empty geometry.");
-            }
-            // Normals should already be computed by generateMeshVertices if it returns a complete geometry
-            // If not, uncomment: zoomGeometry.computeVertexNormals(); 
-            // ------------------------------------------
-
-            // --- Create Material for Single Element --- 
-            // --- >> PAD the TopElementsData for the shader << ---
-            const paddedSymbols: string[] = [symbol];
-            const paddedColors: THREE.Color[] = [color];
-            const paddedWeights: number[] = [1.0];
-            const paddedVisualParams: VisualParams[] = [visualParams ?? { metallic: 0.5, roughness: 0.6, patternIntensity: 0.1 }];
-            
-            const defaultColor = new THREE.Color(0x000000); // Black for padding
-            const defaultVisualParams: VisualParams = { metallic: 0.0, roughness: 1.0, patternIntensity: 0.0 }; // Default for padding
-
-            for (let i = 1; i < MAX_SHADER_ELEMENTS; i++) {
-                paddedSymbols.push(''); // Pad symbol (not directly used by shader uniform)
-                paddedColors.push(defaultColor);
-                paddedWeights.push(0.0);
-                paddedVisualParams.push(defaultVisualParams);
-            }
-            // -------------------------------------------------
-
-            const singleElementCompPadded: TopElementsData = {
-                symbols: paddedSymbols,
-                colors: paddedColors,
-                weights: paddedWeights,
-                names: [...paddedSymbols], // Use paddedSymbols as names since they're already padded with empty strings
-                visualParams: paddedVisualParams
-            };
-            
-            const zoomMaterial = createUnifiedPlanetMaterial(singleElementCompPadded); // Use padded data
-            
-            // Ensure the uniforms are correctly set
-            if (zoomMaterial.uniforms && zoomMaterial.uniforms.topElementColors) {
-                zoomMaterial.uniforms.topElementColors.value = paddedColors.map(color => color.toArray());
-            }
-            if (zoomMaterial.uniforms && zoomMaterial.uniforms.topElementVisualParams) {
-                zoomMaterial.uniforms.topElementVisualParams.value = paddedVisualParams.map(params => [params.metallic, params.roughness, params.patternIntensity]);
-            }
-            zoomMaterial.needsUpdate = true;
-
-            zoomMesh = new THREE.Mesh(zoomGeometry, zoomMaterial);
-            zoomMesh.name = `zoom_swatch_${symbol}`;
-            zoomScene.add(zoomMesh);
-
-            // --- Controls --- 
-            zoomControls = new OrbitControls(zoomCamera, zoomRenderer.domElement);
-            zoomControls.enableDamping = true;
-            zoomControls.dampingFactor = 0.1;
-            // Ensure target is initialized correctly here
-            if (!zoomControls.target) {
-                 console.warn(`[!] Initializing zoomControls.target for ${symbol} as it was falsy.`);
-                 zoomControls.target = new THREE.Vector3(0, 0, 0);
-            } else {
-                 zoomControls.target.set(0, 0, 0); // Target center of the small mesh
-            }
-            zoomControls.update(); // Initial update
-            // ----------------
-
-            zoomAnimate();
-             console.log(`[+] Zoom view for ${symbol} initialized successfully.`);
-
-        } catch (error) {
-            console.error(`Error setting up zoom swatch for ${symbol}:`, error);
-            hideZoomedSwatch(); // Clean up if setup fails
-        } finally {
-             console.log(`[+] showZoomedSwatch rAF END for ${symbol}`);
-        }
-    });
-    console.log(`[+] showZoomedSwatch END for ${symbol}`);
-}
-
-function hideZoomedSwatch() {
-    console.log("[-] hideZoomedSwatch START");
-    if (!isZoomVisible) {
-        console.log("[-] hideZoomedSwatch ABORTED - not visible.");
-        return;
-    }
-    console.log("Hiding zoomed swatch.");
-    isZoomVisible = false;
-
-    if (zoomAnimationFrameId) {
-        cancelAnimationFrame(zoomAnimationFrameId);
-        zoomAnimationFrameId = null;
-    }
-    if (zoomControls) {
-        zoomControls.dispose();
-        zoomControls = null;
-    }
-    // --- Manual Scene Disposal --- 
-    if (zoomScene) {
-        // Traverse and dispose geometries and materials
-        zoomScene.traverse(object => {
-            if (object instanceof THREE.Mesh) {
-                if (object.geometry) {
-                    object.geometry.dispose();
-                }
-                if (object.material) {
-                    // Handle multi-materials if necessary
-                    if (Array.isArray(object.material)) {
-                        object.material.forEach(material => material.dispose());
-                    } else {
-                        object.material.dispose();
-                    }
-                }
-            }
-            // Dispose other resource types if added (textures, lights?, etc.)
-        });
-        // Optionally remove children explicitly before nullifying scene
-        while(zoomScene.children.length > 0){ 
-            zoomScene.remove(zoomScene.children[0]); 
-        }
-        zoomScene = null; // Release reference after cleanup
-    }
-    // ---------------------------
-    if (zoomRenderer) {
-        zoomRenderer.dispose(); // Dispose renderer resources
-        zoomRenderer = null;
-    }
-    // Nullify references
-    zoomCamera = null;
-    zoomMesh = null; // Reference is cleared by scene traversal/removal
-    zoomCanvas = null;
-    
-    if (zoomOverlay) {
-        zoomOverlay.onmouseleave = null; // Remove listener
-        if (zoomOverlay.parentElement) {
-            zoomOverlay.parentElement.removeChild(zoomOverlay);
-        }
-        zoomOverlay = null;
-    }
-    console.log("[-] hideZoomedSwatch END");
-}
-
-function zoomAnimate() {
-    if (!isZoomVisible || !zoomRenderer || !zoomScene || !zoomCamera) {
-        zoomAnimationFrameId = null;
-        return; // Stop animation if hidden or not set up
-    }
-    zoomAnimationFrameId = requestAnimationFrame(zoomAnimate);
-
-    if (zoomControls) {
-        try {
-            // Simplified Safeguard: Only check if target is falsy
-            if (!zoomControls.target) {
-                console.warn("ZoomControls target was falsy! Resetting:", zoomControls.target);
-                zoomControls.target = new THREE.Vector3(0, 0, 0);
-            }
-            zoomControls.update(); // Update controls
-        } catch (error) {
-            console.error("Error updating zoom controls:", error);
-            // Potentially stop animation or controls if critical error
-        }
-    }
-
-    zoomRenderer.render(zoomScene, zoomCamera); // <<< ADDED THIS LINE
-}
-
-
-
-
-/**
- * Renders the preview scene(s).
- */
-export function renderDebugPreviewScene(mainLightDirection: THREE.Vector3, time: number) {
-    customLogger.log(`renderDebugPreviewScene: Called. Visible: ${isVisible}, Renderer: ${!!mainPreviewRenderer}, Scene: ${!!mainPreviewScene}, Camera: ${!!mainPreviewCamera}`, "debug");
-    if (!isVisible) return;
-
-    // --- Render Main Preview --- 
-    if (mainPreviewRenderer && mainPreviewScene && mainPreviewCamera) { 
-        const width = mainPreviewCanvas?.width || 0;
-        const height = mainPreviewCanvas?.height || 0;
-        if (width === 0 || height === 0) {
-            console.warn("Main preview canvas has zero width or height, skipping render.");
-            return;
-        }
-        if(mainPreviewLight) mainPreviewLight.position.copy(mainLightDirection);
-        
-        if(mainPreviewMesh && mainPreviewMesh.material instanceof THREE.ShaderMaterial) {
-             const mat = mainPreviewMesh.material;
-             if (mat.uniforms) {
-                 if (mat.uniforms.time) mat.uniforms.time.value = time;
-                 if (mat.uniforms.lightDirection) mat.uniforms.lightDirection.value.copy(mainLightDirection);
-             }
-        }
-
-        if (mainPreviewControls) {
-            mainPreviewControls.update();
-        } else if (mainPreviewMesh) { 
-            mainPreviewMesh.rotation.y += 0.005;
-            mainPreviewMesh.rotation.x += 0.002;
-        }
-        
-        // Handle environment map auto-rotation
-        if (envMapState.autoRotate && envMapState.currentEnvMap && mainPreviewScene) {
-            envMapState.rotation += 0.0005 * envMapState.autoRotateSpeed;
-            
-            // Handle background rotation if it's a texture
-            if (mainPreviewScene.background && mainPreviewScene.background instanceof THREE.Texture) {
-                mainPreviewScene.background.rotation = envMapState.rotation;
-            }
-            
-            // Handle environment map rotation
-            if (mainPreviewScene.environment) {
-                mainPreviewScene.environment.rotation = envMapState.rotation;
-            }
-            
-            // Update all materials with the environment map
-            mainPreviewScene.traverse((child) => {
-                if (child instanceof THREE.Mesh && child.material) {
-                    const materials = Array.isArray(child.material) ? child.material : [child.material];
-                    materials.forEach(mat => {
-                        if (mat instanceof THREE.MeshStandardMaterial && mat.envMap) {
-                            // Only update if the environment map is the current one
-                            if (mat.envMap === envMapState.currentEnvMap) {
-                                mat.envMap.rotation = envMapState.rotation;
-                                mat.needsUpdate = true;
-                            }
-                        }
-                    });
-                }
-            });
-        }
-
-        console.log("[DebugPreview] renderDebugPreviewScene: Rendering main scene...");
-        mainPreviewRenderer.render(mainPreviewScene, mainPreviewCamera);
-        console.log('[DebugPreview] mainPreviewRenderer.info:', mainPreviewRenderer.info.render);
-    } 
-    // --------------------------
-
-    // --- Render Swatch Previews --- 
-    swatchSetups.forEach((setup, index) => {
-        setup.mesh.rotation.y += 0.01;
-        setup.mesh.rotation.x += 0.005;
-
-        try {
-             // console.log(`Rendering swatch ${index}`); 
-             setup.renderer.render(setup.scene, setup.camera);
-        } catch (renderError) {
-             console.error(`Error rendering swatch scene ${index}:`, renderError, setup);
-        }
-    });
-}
-
-/**
- * Makes the debug preview UI visible.
- */
-/**
- * Loads the default environment map
- */
-function loadDefaultEnvironmentMap() {
-    if (environmentMaps.length > 0) {
-        const defaultEnvMap = environmentMaps[0];
-        console.log('Loading default environment map:', defaultEnvMap.name);
-        
-        rgbeLoader.load(
-            defaultEnvMap.path,
-            (texture) => {
-                applyEnvironmentMap(texture);
-                
-                // Update UI to reflect the active environment map
-                const grid = document.querySelector('#debug-controls-panel .env-map-grid');
-                if (grid && grid.firstChild) {
-                    // Reset all thumbnails
-                    grid.querySelectorAll('.env-map-thumb').forEach((el) => {
-                        const htmlEl = el as HTMLElement;
-                        htmlEl.style.borderColor = '#444';
-                    });
-                    
-                    // Highlight the first one
-                    const firstThumb = grid.firstChild as HTMLElement;
-                    firstThumb.style.borderColor = '#4a9ff5';
-                    
-                    // Update intensity slider
-                    const intensitySlider = document.querySelector('#debug-controls-panel .intensity-slider') as HTMLInputElement;
-                    const intensityValue = document.querySelector('#debug-controls-panel .intensity-value');
-                    if (intensitySlider && intensityValue) {
-                        intensitySlider.value = defaultEnvMap.intensity.toString();
-                        intensityValue.textContent = defaultEnvMap.intensity.toFixed(1);
-                    }
-                }
-            },
-            undefined,
-            (error) => {
-                console.error('Error loading default environment map:', error);
-            }
-        );
-    }
-}
-
-export function showDebugPreview() {
-    console.log("showDebugPreview: Called. Current isVisible:", isVisible);
-
-    if (!previewContainer) {
-        console.log("showDebugPreview: UI container not found. Creating debug preview UI...");
-        createDebugPreviewUI();
-        previewContainer = document.getElementById('debug-preview-modal') as HTMLElement;
-        if (!previewContainer) {
-            console.error("showDebugPreview: CRITICAL - Failed to create debug preview UI. Aborting.");
-            return;
-        }
-        console.log("showDebugPreview: UI created successfully.", previewContainer);
-        
-        // Load default environment map after UI is created
-        setTimeout(() => {
-            loadDefaultEnvironmentMap();
-        }, 100);
+      // Initial total update
+      updateTotalPercentage();
     } else {
-        console.log("showDebugPreview: UI container already exists.");
+      controlsContainer.style.display = 'none';
     }
+  }
+  
+  // Function to update total percentage display
+  function updateTotalPercentage() {
+    const selected = allElements.filter((e: string) => checkboxes[e].checked);
+    const totalDisplay = document.getElementById('total-percentage-display');
+    
+    if (totalDisplay && selected.length > 0) {
+      const total = selected.reduce((sum: number, symbol: string) => {
+        const slider = document.querySelector(`input[type="range"][data-element="${symbol}"]`) as HTMLInputElement;
+        return sum + (slider ? parseFloat(slider.value) : 0);
+      }, 0);
+      
+      totalDisplay.textContent = `Total: ${total.toFixed(1)}%`;
+      
+      // Color coding for total
+      if (Math.abs(total - 100) < 0.1) {
+        totalDisplay.style.color = '#7f7'; // Green for 100%
+        totalDisplay.style.background = '#1a2a1a';
+      } else if (total > 100) {
+        totalDisplay.style.color = '#f77'; // Red for over 100%
+        totalDisplay.style.background = '#2a1a1a';
+      } else {
+        totalDisplay.style.color = '#ff7'; // Yellow for under 100%
+        totalDisplay.style.background = '#2a2a1a';
+      }
+    }
+  }
 
-    // Always ensure the container is visible when this function is called
-    previewContainer.style.display = 'flex';
-    isVisible = true;
-    console.log(`showDebugPreview: Set display to 'flex'. Actual display: ${previewContainer.style.display}, isVisible: ${isVisible}`);
+  // Add controls to modal
+  modal.appendChild(controlsContainer);
 
-    // Force a reflow to ensure the modal is properly displayed before content setup
-    previewContainer.offsetHeight;
+  // --- Insert total percentage and balance button below error log, above Copy Log ---
+  // Find the error log area (assume it's a <pre> or .shader-log-area)
+  const logArea = modal.querySelector('pre, .shader-log-area');
+  // Find the Copy Log button
+  const copyLogBtn = Array.from(modal.querySelectorAll('button')).find(btn => btn.textContent && btn.textContent.toLowerCase().includes('copy log'));
 
-    // Check if scene content needs to be (re)populated
-    // We can check for a specific element that setupDebugPreviewScene creates, e.g., mainPreviewCanvas or generalInfo content
-    const mainCanvasExists = previewContainer.querySelector('#debug-main-canvas-container canvas');
-    const generalInfoHasContent = generalInfoContainer && generalInfoContainer.hasChildNodes();
+  // Remove any existing total/balance controls
+  const oldTotal = document.getElementById('total-percentage-display');
+  if (oldTotal && oldTotal.parentElement) oldTotal.parentElement.removeChild(oldTotal);
+  const oldBalance = document.getElementById('balance-to-100-btn');
+  if (oldBalance && oldBalance.parentElement) oldBalance.parentElement.removeChild(oldBalance);
 
-    // if (!mainCanvasExists || !generalInfoHasContent) { // Condition to re-setup scene
-    // For now, let's always try to get fresh planet data and setup scene, 
-    // as setupDebugPreviewScene itself handles cleanup.
-    // This ensures that if planet data changes, the preview updates.
-    console.log("showDebugPreview: Proceeding to (re)setup scene content.");
+  // Create total percentage display
+  const totalDisplay = document.createElement('div');
+  totalDisplay.id = 'total-percentage-display';
+  totalDisplay.style.cssText = `
+    color: #fff;
+    font-size: 12px;
+    margin-top: 12px;
+    margin-bottom: 4px;
+    padding: 4px 8px;
+    background: #1e2128;
+    border-radius: 4px;
+    text-align: center;
+  `;
+  totalDisplay.textContent = 'Total: 100%';
 
-    console.log("showDebugPreview: Attempting to import isolatedTerrainViewer planet data...");
-    import('./isolatedTerrainViewer/core').then(({ getCurrentCompInfo, getCurrentPlanetOffset, getCurrentSeed, getCurrentNoiseLayers, getCurrentNoiseScale }) => {
-        console.log("showDebugPreview: Successfully imported isolatedTerrainViewer data functions.");
-        const compInfo = getCurrentCompInfo();
-        const planetOffset = getCurrentPlanetOffset();
-        const seed = getCurrentSeed();
-        const noiseLayers = getCurrentNoiseLayers();
-        const noiseScale = getCurrentNoiseScale();
-        
-        console.log("showDebugPreview: Retrieved terrain data:", {
-            compInfo,
-            planetOffset,
-            seed,
-            noiseLayers,
-            noiseScale
-        });
-
-        if (compInfo && compInfo.topElements && seed !== null && noiseLayers) {
-            console.log("showDebugPreview: Setting up scene with isolatedTerrainViewer data.");
-            // Ensure compInfo has the required dominantElement property
-            const completeCompInfo = {
-                ...compInfo,
-                dominantElement: 'Si' // Default to Silicon if not present
-            };
-            setupDebugPreviewScene(
-                completeCompInfo,
-                planetOffset || new THREE.Vector3(0, 0, 0),
-                'earth',
-                seed,
-                noiseScale || 0.1
-            );
-        } else {
-            console.warn("showDebugPreview: No valid isolatedTerrainViewer data. Falling back to default.", {
-                compInfo,
-                planetOffset,
-                seed,
-                noiseLayers,
-                noiseScale
-            });
-            import('../world/planetComposition').then(({ getPlanetCompositionInfo }) => {
-                const planetType = 'earth';
-                const fallbackSeed = 12345;
-                const fallbackPlanetOffset = new THREE.Vector3(0, 0, 0);
-                const fallbackCompInfo = getPlanetCompositionInfo(planetType);
-                console.log("showDebugPreview: Setting up scene with fallback default data.");
-                setupDebugPreviewScene(fallbackCompInfo, fallbackPlanetOffset, planetType, fallbackSeed, 0.1);
-            }).catch(err => {
-                console.error("showDebugPreview: Error importing getPlanetCompositionInfo for fallback:", err);
-            });
+  // Create balance button
+  const balanceButton = document.createElement('button');
+  balanceButton.id = 'balance-to-100-btn';
+  balanceButton.textContent = 'Balance to 100%';
+  balanceButton.style.cssText = `
+    background: #4a5568;
+    color: #fff;
+    border: none;
+    padding: 6px 12px;
+    border-radius: 4px;
+    font-size: 11px;
+    cursor: pointer;
+    margin-bottom: 8px;
+    margin-top: 2px;
+    width: 100%;
+  `;
+  balanceButton.onclick = () => {
+    const selected = allElements.filter((e: string) => checkboxes[e].checked);
+    if (selected.length > 0) {
+      const equalPercentage = 100 / selected.length;
+      selected.forEach((symbol: string) => {
+        const slider = document.querySelector(`input[type="range"][data-element="${symbol}"]`) as HTMLInputElement;
+        if (slider) {
+          slider.value = equalPercentage.toString();
+          elementPercentages[symbol] = equalPercentage;
+          percentageLabels[symbol].textContent = equalPercentage.toFixed(1) + '%';
+          slider.dispatchEvent(new Event('input'));
         }
-    }).catch(err => {
-        console.error("showDebugPreview: Error importing isolatedTerrainViewer data. Using final fallback.", err);
-        import('../world/planetComposition').then(({ getPlanetCompositionInfo }) => {
-            const planetType = 'earth';
-            const fallbackSeed = 12345;
-            const fallbackPlanetOffset = new THREE.Vector3(0, 0, 0);
-            const fallbackCompInfo = getPlanetCompositionInfo(planetType);
-            console.log("showDebugPreview: Setting up scene with FINAL fallback default data.");
-            setupDebugPreviewScene(fallbackCompInfo, fallbackPlanetOffset, planetType, fallbackSeed, 0.1);
-        }).catch(finalErr => {
-            console.error("showDebugPreview: CRITICAL - Error importing getPlanetCompositionInfo for FINAL fallback:", finalErr);
-            console.error("showDebugPreview: All fallbacks failed. Debug preview content cannot be set up.");
-        });
-    });
-    // } else {
-    //     console.log("showDebugPreview: Scene content (main canvas and general info) appears to be already set up. Skipping scene setup.");
-    //     // If content is already there, we might still need to re-init swatches if they weren't done
-    //     if (pendingSwatchSetups.length > 0) {
-    //         console.log("showDebugPreview: Initiating deferred swatch setup for pending swatches as modal is now visible.");
-    //         initializePendingSwatches(); // New helper function
-    //     }
-    // }
+      });
+      updateTotalPercentage();
+      if ((window as any).currentUnifiedShader) {
+        (window as any).updateUnifiedShader();
+      }
+    }
+  };
 
-    // Deferred swatch initialization is now handled at the end of setupDebugPreviewScene, 
-    // which is called after the modal is confirmed visible by this function.
+  // Insert after log area, before Copy Log button
+  if (logArea && copyLogBtn && copyLogBtn.parentElement === modal) {
+    modal.insertBefore(totalDisplay, copyLogBtn);
+    modal.insertBefore(balanceButton, copyLogBtn);
+  } else if (logArea && logArea.parentElement === modal) {
+    modal.insertBefore(totalDisplay, logArea.nextSibling);
+    modal.insertBefore(balanceButton, logArea.nextSibling);
+  } else {
+    // fallback: append to modal
+    modal.appendChild(totalDisplay);
+    modal.appendChild(balanceButton);
+  }
 
-    onPreviewResize(); // Ensure layout is correct
-    console.log("showDebugPreview: Finished.");
+  // Initial total update
+  updateTotalPercentage();
+
+  // Update controls when checkboxes change
+  allElements.forEach((symbol: string) => {
+    checkboxes[symbol].onchange = updateControlsVisibility;
+  });
+
+  // Initial update
+  updateControlsVisibility();
+
+  // Global reference for shader updates
+  (window as any).currentUnifiedShader = null;
+  (window as any).updateUnifiedShader = null;
 }
 
-// Helper function for swatch initialization (can be moved or kept here)
-async function initializePendingSwatches() {
-    if (!previewContainer || previewContainer.style.display === 'none') {
-        console.warn("initializePendingSwatches: Aborted. Preview container not visible or not found.");
-        return;
-    }
-    console.log(`initializePendingSwatches: Initializing ${pendingSwatchSetups.length} pending swatches.`);
-    swatchSetups = []; // Clear existing setups before re-initializing
-    pendingSwatchSetups.forEach(pending => {
-        ((p) => {
-            const { symbol, color, swatchCanvasContainer, swatchCanvas } = p;
-            // Double requestAnimationFrame to wait for layout stabilization
-            requestAnimationFrame(() => {
-                requestAnimationFrame(async () => {
-                    try {
-                        if (!swatchCanvasContainer || !document.body.contains(swatchCanvasContainer)) {
-                            console.warn(`   -> Swatch ${symbol} - rAFx2 Init: Swatch container no longer in DOM. Skipping.`);
-                            return;
-                        }
-                        const containerWidth = swatchCanvasContainer.clientWidth;
-                        const containerHeight = swatchCanvasContainer.clientHeight;
-                        console.log(`  -> Swatch ${symbol} - rAFx2 Init: Container dimensions: ${containerWidth}x${containerHeight}`);
+// --- Build the preview for the selected elements ---
+async function buildUnifiedPreview(symbols: string[], canvasContainer: HTMLElement, status: HTMLElement) {
+  // Remove any old canvas
+  while (canvasContainer.firstChild) canvasContainer.removeChild(canvasContainer.firstChild);
+  status.innerText = '[UNIFIED_PREVIEW] Loading element shaders...';
+  
+  // Load shaders with better error handling
+  const results = await loadAllElementShaders(symbols);
+  const successCount = results.filter(r => r.success).length;
+  status.innerHTML = results.map((r) => `${r.symbol}: <span style="color:${r.success ? '#7f7' : '#f77'}">${r.success ? 'OK' : 'FAIL'}</span>`).join(' | ');
+  
+  if (successCount === 0) {
+    status.innerText = '[UNIFIED_PREVIEW] Error: Failed to load any element shaders. Using fallback materials.';
+  } else {
+    status.innerText = `[UNIFIED_PREVIEW] Loaded ${successCount}/${symbols.length} element shaders successfully.`;
+  }
 
-                        if (containerWidth <= 0 || containerHeight <= 0) {
-                            console.warn(`   -> Swatch ${symbol} - rAFx2 Init: Container still has zero dimensions. Cannot initialize WebGL.`);
-                            swatchCanvasContainer.innerHTML = '<p style="color: orange; font-size: 10px; text-align: center; margin-top: 30px;">Size Zero</p>';
-                            return;
-                        }
-                        swatchCanvas.width = containerWidth;
-                        swatchCanvas.height = containerHeight;
+  // Get current percentages from controls with validation
+  const elementPercentages: { [key: string]: number } = {};
+  let totalPercentage = 0;
+  
+  symbols.forEach((symbol, index) => {
+    const slider = document.querySelector(`input[type="range"][data-element="${symbol}"]`) as HTMLInputElement;
+    const percentage = slider ? parseFloat(slider.value) : (index === 0 ? 100 : 0);
+    elementPercentages[symbol] = percentage;
+    totalPercentage += percentage;
+  });
 
-                        const swatchRenderer = new THREE.WebGLRenderer({ canvas: swatchCanvas, antialias: true });
-                        swatchRenderer.setSize(containerWidth, containerHeight);
-                        swatchRenderer.setViewport(0, 0, containerWidth, containerHeight);
-                        swatchRenderer.setPixelRatio(window.devicePixelRatio);
-                        swatchRenderer.setClearColor(0x22252a, 1);
-
-                        const swatchScene = new THREE.Scene();
-                        const aspect = containerWidth / containerHeight;
-                        const swatchCamera = new THREE.PerspectiveCamera(45, aspect, 0.1, 100);
-                        swatchCamera.position.z = 20;
-                        swatchCamera.lookAt(0, 0, 0);
-
-                        const swatchLight = new THREE.DirectionalLight(0xffffff, 1.0);
-                        swatchLight.position.set(0.5, 1, 0.75).normalize();
-                        swatchScene.add(swatchLight);
-                        swatchScene.add(new THREE.AmbientLight(0xcccccc, 0.5));
-
-                        const swatchGeometry = new THREE.SphereGeometry(1.5, 16, 12);
-                        
-                        // Import the material creation function synchronously
-                        const { createUnifiedPlanetMaterial } = await import('../rendering/materials');
-                        
-                        // Create proper shader material with noise maps for the swatch
-                        const swatchMaterial = createUnifiedPlanetMaterial(
-                            p.topElementsData, // Use the topElementsData from the pending setup item
-                            currentNoiseScale,
-                            currentPlanetOffset
-                        );
-                        
-                        const swatchMesh = new THREE.Mesh(swatchGeometry, swatchMaterial);
-                        swatchScene.add(swatchMesh);
-
-                        swatchSetups.push({
-                            canvas: swatchCanvas,
-                            renderer: swatchRenderer,
-                            scene: swatchScene,
-                            camera: swatchCamera,
-                            light: swatchLight,
-                            mesh: swatchMesh
-                        });
-                        console.log(`   -> Swatch ${symbol} - Setup Complete. Total final setups: ${swatchSetups.length}`);
-                    } catch (error) {
-                        console.error(`   -> Swatch ${symbol} - Error during deferred setup:`, error);
-                        if (swatchCanvasContainer && document.body.contains(swatchCanvasContainer)) {
-                           swatchCanvasContainer.innerHTML = '<p style="color: red; font-size: 10px; text-align: center; margin-top: 30px;">Setup Error</p>';
-                        }
-                    }
-                });
-            });
-        })(pending);
+  // Normalize percentages to ensure they sum to 100%
+  if (totalPercentage > 0) {
+    symbols.forEach(symbol => {
+      elementPercentages[symbol] = (elementPercentages[symbol] / totalPercentage) * 100;
     });
-    pendingSwatchSetups = []; // Clear after attempting initialization
-    console.log("initializePendingSwatches: Finished processing pending swatches.");
-}
+  } else {
+    // Fallback: equal distribution
+    symbols.forEach((symbol, index) => {
+      elementPercentages[symbol] = 100 / symbols.length;
+    });
+  }
 
+  // Build enhanced shader with percentage mixing
+  const funcCodes = results.map((r) => r.funcCode || `vec4 get${r.symbol}Color(vec3 vWorldPosition, vec3 vNormal, vec3 vViewDirection, float time) { return vec4(1.0,0.0,1.0,1.0); }`);
+  const utilityFunctions = results.map((r) => r.utilityFunctions);
+  
+  // Create renderer and scene
+  const width = canvasContainer.clientWidth;
+  const height = canvasContainer.clientHeight;
+  
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setClearColor(0x222233, 1);
+  renderer.setSize(width, height);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  canvasContainer.appendChild(renderer.domElement);
 
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 1000);
+  camera.position.set(0, 0, 24);
 
-    if (mainPreviewScene) {
-        if (mainPreviewMesh) {
-            if (mainPreviewMesh.geometry) mainPreviewMesh.geometry.dispose();
-            if (mainPreviewMesh.material && !(mainPreviewMesh.material instanceof Array)) {
-                mainPreviewMesh.material.dispose();
-            }
-            mainPreviewScene.remove(mainPreviewMesh);
-            mainPreviewMesh = null;
-            console.log("cleanupDebugPreviewUIContent: Disposed and removed main preview mesh.");
-        }
-        // . Ensure main swatch uses unified planet shader by setting the material directly.
-        if (mainPreviewMesh) {
-            mainPreviewMesh.material = createUnifiedPlanetMaterial(compInfo.topElements, currentNoiseScale, currentPlanetOffset);
-            mainPreviewMesh.material.needsUpdate = true;
-        }
-        mainPreviewScene = null;
-        console.log("cleanupDebugPreviewUIContent: Nullified main preview scene.");
-    }
-    mainPreviewCamera = null;
-    mainPreviewLight = null;
-    if (swatchSetups.length > 0) {
-        console.log(`cleanupDebugPreviewUIContent: Cleaning up ${swatchSetups.length} swatch setups.`);
-        swatchSetups.forEach((setup, index) => {
-            if (setup.renderer) setup.renderer.dispose();
-            if (setup.scene) {
-                setup.scene.traverse(object => {
-                    if (object instanceof THREE.Mesh) {
-                        if (object.geometry) object.geometry.dispose();
-                        if (object.material && !(object.material instanceof Array)) {
-                            object.material.dispose();
-                        }
-                    }
-                });
-            }
-            console.log(`cleanupDebugPreviewUIContent: Cleaned swatch setup ${index}.`);
-        });
-        swatchSetups = [];
-    }
-    pendingSwatchSetups = [];
-    console.log("cleanupDebugPreviewUIContent: Finished cleanup of 3D content.");
+  // Enhanced lighting setup
+  const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+  dirLight.position.set(1, 2, 2);
+  dirLight.castShadow = true;
+  dirLight.shadow.mapSize.width = 2048;
+  dirLight.shadow.mapSize.height = 2048;
+  scene.add(dirLight);
+  
+  const ambientLight = new THREE.AmbientLight(0x8888aa, 0.7);
+  scene.add(ambientLight);
 
-/**
- * Cleans up ALL Debug Preview UI resources, including HTML and 3D content.
- * Call this when the debug preview is to be completely removed and reset.
- */
-export function cleanupDebugPreviewUI() {
-    console.log("cleanupDebugPreviewUI: Starting cleanup...");
+  // Create TorusKnot with better parameters for element visualization
+  const geometry = new THREE.TorusKnotGeometry(8, 2.5, 256, 32);
+  
+  // Create material with enhanced percentage uniforms
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      time: { value: 0.0 },
+      elementPercentages: { value: new Float32Array(symbols.map(s => elementPercentages[s] || 0)) },
+      numElements: { value: symbols.length },
+      noiseScale: { value: 0.15 }, // Slightly higher for better element distribution
+      planetOffset: { value: new THREE.Vector3(Math.random() * 1000, Math.random() * 1000, Math.random() * 1000) },
+      lightDirection: { value: new THREE.Vector3(1, 2, 2).normalize() },
+      ambientIntensity: { value: 0.3 },
+      diffuseIntensity: { value: 0.7 },
+      specularIntensity: { value: 0.5 },
+      shininess: { value: 32.0 },
+    },
+    vertexShader: buildEnhancedVertexShader(),
+    fragmentShader: buildEnhancedFragmentShader(symbols, funcCodes, utilityFunctions),
+    side: THREE.DoubleSide,
+    transparent: false,
+    depthWrite: true,
+    depthTest: true,
+    blending: THREE.NormalBlending,
+  });
+
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+
+  // Enhanced update function for real-time percentage changes
+  function updateUnifiedShader() {
+    const newPercentages = symbols.map(s => {
+      const slider = document.querySelector(`input[type="range"][data-element="${s}"]`) as HTMLInputElement;
+      return slider ? parseFloat(slider.value) : 0;
+    });
     
-    // Clean up 3D content first
-    cleanupDebugPreviewUIContent();
-    
-    // Clean up environment map resources
-    if (envMapState.currentEnvMap) {
-        envMapState.currentEnvMap.dispose();
-        envMapState.currentEnvMap = null;
-    }
-    
-    if (envMapState.pmremGenerator) {
-        envMapState.pmremGenerator.dispose();
-        envMapState.pmremGenerator = null;
-    }
-    
-    // Reset environment map state
-    envMapState.rotation = 0;
-    envMapState.autoRotate = false;
-    envMapState.autoRotateSpeed = 0.5;
-    
-    // Remove the preview container from the DOM
-    if (previewContainer && previewContainer.parentNode) {
-        console.log("cleanupDebugPreviewUI: Removing preview container from DOM");
-        previewContainer.parentNode.removeChild(previewContainer);
-        previewContainer = null;
+    // Normalize percentages
+    const total = newPercentages.reduce((sum, val) => sum + val, 0);
+    if (total > 0) {
+      const normalizedPercentages = newPercentages.map(p => (p / total) * 100);
+      material.uniforms.elementPercentages.value = new Float32Array(normalizedPercentages);
     } else {
-        console.log("cleanupDebugPreviewUI: No preview container to remove");
+      // Equal distribution if all are zero
+      const equalPercentages = newPercentages.map(() => 100 / symbols.length);
+      material.uniforms.elementPercentages.value = new Float32Array(equalPercentages);
     }
     
-    // Reset state
-    isVisible = false;
+    // Update status with current percentages
+    const percentageText = symbols.map((s, i) => `${s}: ${material.uniforms.elementPercentages.value[i].toFixed(1)}%`).join(' | ');
+    status.innerText = `[UNIFIED_PREVIEW] Active percentages: ${percentageText}`;
+  }
+
+  // Store global references
+  (window as any).currentUnifiedShader = material;
+  (window as any).updateUnifiedShader = updateUnifiedShader;
+
+  // Enhanced animation with better rotation and effects
+  function animate() {
+    requestAnimationFrame(animate);
     
-    console.log("cleanupDebugPreviewUI: Cleanup complete.");
+    // Smooth rotation
+    mesh.rotation.x += 0.003;
+    mesh.rotation.y += 0.007;
+    mesh.rotation.z += 0.001;
+    
+    // Update time uniform
+    material.uniforms.time.value = performance.now() * 0.001;
+    
+    // Update light direction for dynamic lighting
+    const time = performance.now() * 0.0005;
+    const lightDir = new THREE.Vector3(
+      Math.sin(time) * 0.5 + 0.5,
+      Math.cos(time * 0.7) * 0.3 + 0.7,
+      Math.sin(time * 0.3) * 0.5 + 0.5
+    ).normalize();
+    material.uniforms.lightDirection.value.copy(lightDir);
+    
+    renderer.render(scene, camera);
+  }
+  animate();
+  
+  // Initial percentage display
+  updateUnifiedShader();
+  
+  status.innerText += '\n[UNIFIED_PREVIEW] Enhanced torus knot loaded with real-time percentage mixing.';
 }
 
-export function hideDebugPreview() {
-    if (previewContainer) {
-        previewContainer.style.display = 'none';
-        isVisible = false;
+// --- Enhanced vertex shader with displacement ---
+function buildEnhancedVertexShader(): string {
+  return `
+    varying vec3 vWorldPosition;
+    varying vec3 vNormal;
+    varying vec3 vViewDirection;
+    varying vec3 vOriginalPosition;
+    
+    uniform float time;
+    uniform float noiseScale;
+    uniform vec3 planetOffset;
+    
+    // Noise functions for displacement
+    float hash(vec3 p) {
+      p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+      p += dot(p, p.yzx + 19.19);
+      return fract((p.x + p.y) * p.z);
     }
+    
+    float noise(vec3 p) {
+      vec3 i = floor(p);
+      vec3 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x),
+        mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x),
+        f.y),
+      mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+        mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x),
+        f.y),
+      f.z
+      );
+    }
+    
+    float fbm(vec3 p) {
+      float value = 0.0;
+      float amplitude = 0.5;
+      float frequency = 1.0;
+      for (int i = 0; i < 3; ++i) {
+        value += amplitude * noise(p * frequency);
+        frequency *= 2.0;
+        amplitude *= 0.5;
+      }
+      return value;
+    }
+    
+    void main() {
+      vOriginalPosition = position;
+      
+      // Calculate displacement based on world position
+      vec3 worldPos = (modelMatrix * vec4(position, 1.0)).xyz;
+      vec3 noiseInput = worldPos * noiseScale + planetOffset;
+      float displacement = fbm(noiseInput) * 0.5;
+      
+      // Apply displacement along normal
+      vec3 displacedPosition = position + normal * displacement;
+      
+      vWorldPosition = (modelMatrix * vec4(displacedPosition, 1.0)).xyz;
+      vNormal = normalize(normalMatrix * normal);
+      vViewDirection = normalize(cameraPosition - vWorldPosition);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(displacedPosition, 1.0);
+    }
+  `;
+}
+
+// --- Enhanced fragment shader with percentage mixing ---
+function buildEnhancedFragmentShader(symbols: string[], funcCodes: string[], utilityFunctions: string[][]): string {
+  const utilSet = new Set<string>();
+  for (const arr of utilityFunctions) {
+    for (const fn of arr) {
+      utilSet.add(fn.trim());
+    }
+  }
+
+  return `
+    precision highp float;
+    
+    varying vec3 vWorldPosition;
+    varying vec3 vNormal;
+    varying vec3 vViewDirection;
+    varying vec3 vOriginalPosition;
+    
+    uniform float time;
+    uniform float elementPercentages[${symbols.length}];
+    uniform int numElements;
+    uniform float noiseScale;
+    uniform vec3 planetOffset;
+    uniform vec3 lightDirection;
+    uniform float ambientIntensity;
+    uniform float diffuseIntensity;
+    uniform float specularIntensity;
+    uniform float shininess;
+    
+    // Enhanced noise functions for element selection
+    float hash(vec3 p) {
+      p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+      p += dot(p, p.yzx + 19.19);
+      return fract((p.x + p.y) * p.z);
+    }
+    
+    float noise(vec3 p) {
+      vec3 i = floor(p);
+      vec3 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x),
+        mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x),
+        f.y),
+      mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+        mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x),
+        f.y),
+      f.z
+      );
+    }
+    
+    float fbm(vec3 p, int octaves) {
+      float value = 0.0;
+      float amplitude = 0.5;
+      float frequency = 1.0;
+      for (int i = 0; i < octaves; ++i) {
+        value += amplitude * noise(p * frequency + planetOffset);
+        frequency *= 2.0;
+        amplitude *= 0.5;
+      }
+      return value;
+    }
+    
+    // Enhanced element selection based on noise and percentages
+    int selectElementIndex(vec3 pos) {
+      float noiseVal = fbm(pos * noiseScale, 4);
+      noiseVal = noiseVal * 0.5 + 0.5;
+      noiseVal = clamp(noiseVal, 0.0, 1.0);
+      
+      float cumulativeWeight = 0.0;
+      float totalWeight = 0.0;
+      
+      // Calculate total weight
+      for (int i = 0; i < ${symbols.length}; i++) {
+        totalWeight += elementPercentages[i];
+      }
+      
+      if (totalWeight <= 0.0) return 0;
+      
+      // Normalize noise value by total weight
+      float normalizedNoise = noiseVal * totalWeight;
+      
+      // Find which element this noise value corresponds to
+      for (int i = 0; i < ${symbols.length}; i++) {
+        cumulativeWeight += elementPercentages[i];
+        if (normalizedNoise <= cumulativeWeight + 0.001) {
+          return i;
+        }
+      }
+      
+      // Fallback to last element with weight
+      for (int i = ${symbols.length} - 1; i >= 0; --i) {
+        if (elementPercentages[i] > 0.0) return i;
+      }
+      
+      return 0;
+    }
+    
+    // Enhanced lighting calculation
+    vec3 calculateLighting(vec3 normal, vec3 viewDir, vec3 baseColor) {
+      vec3 lightDir = normalize(lightDirection);
+      
+      // Ambient lighting
+      vec3 ambient = baseColor * ambientIntensity;
+      
+      // Diffuse lighting
+      float NdotL = max(dot(normal, lightDir), 0.0);
+      vec3 diffuse = baseColor * NdotL * diffuseIntensity;
+      
+      // Specular lighting (Blinn-Phong)
+      vec3 halfDir = normalize(lightDir + viewDir);
+      float NdotH = max(dot(normal, halfDir), 0.0);
+      float specular = pow(NdotH, shininess) * specularIntensity;
+      
+      // Fresnel effect for edge glow
+      float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 3.0);
+      vec3 fresnelColor = mix(baseColor, vec3(1.0), 0.3) * fresnel * 0.5;
+      
+      return ambient + diffuse + specular + fresnelColor;
+    }
+    
+    ${Array.from(utilSet).join('\n\n')}
+    ${funcCodes.join('\n\n')}
+    
+    void main() {
+      int selectedIndex = selectElementIndex(vWorldPosition);
+      vec3 normal = normalize(vNormal);
+      vec3 viewDir = normalize(vViewDirection);
+      
+      vec4 finalColor = vec4(1.0, 0.0, 1.0, 1.0); // Fallback color
+      
+      // Apply selected element shader with error handling
+      ${symbols.map((s: string, i: number) => `if (selectedIndex == ${i}) {
+        try {
+          finalColor = get${s}Color(vWorldPosition, normal, viewDir, time);
+        } catch {
+          finalColor = vec4(1.0, 0.0, 1.0, 1.0); // Fallback for shader errors
+        }
+      }`).join(' else ')}
+      
+      // Apply enhanced lighting
+      vec3 litColor = calculateLighting(normal, viewDir, finalColor.rgb);
+      
+      // Add subtle rim lighting for better definition
+      float rim = 1.0 - max(dot(normal, viewDir), 0.0);
+      rim = pow(rim, 2.0) * 0.3;
+      litColor += finalColor.rgb * rim;
+      
+      // Ensure minimum brightness
+      litColor = max(litColor, finalColor.rgb * 0.2);
+      
+      // Apply HDR-like tone mapping
+      litColor = litColor / (litColor + vec3(1.0));
+      litColor = pow(litColor, vec3(1.0/2.2)); // Gamma correction
+      
+      gl_FragColor = vec4(litColor, finalColor.a);
+    }
+  `;
+}
+
+// --- Utility extraction and shader build functions ---
+function extractUtilityFunctions(shaderCode: string): string[] {
+  const functionRegex = /float\s+([a-zA-Z0-9_]+)\s*\([^)]*\)\s*\{[\s\S]*?\n\}/g;
+  const functions: string[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = functionRegex.exec(shaderCode)) !== null) {
+    if (!/void\s+main\s*\(/.test(match[0])) {
+      functions.push(match[0]);
+    }
+  }
+  const otherFnRegex = /(vec[234]|int|bool)\s+([a-zA-Z0-9_]+)\s*\([^)]*\)\s*\{[\s\S]*?\n\}/g;
+  while ((match = otherFnRegex.exec(shaderCode)) !== null) {
+    if (!/void\s+main\s*\(/.test(match[0])) {
+      functions.push(match[0]);
+    }
+  }
+  return functions;
+}
+function extractMainAsFunction(shaderCode: string, funcName: string): string {
+  const mainStart = shaderCode.indexOf('void main()');
+  if (mainStart === -1) return '';
+  const braceOpen = shaderCode.indexOf('{', mainStart);
+  let braceCount = 1, i = braceOpen + 1;
+  while (i < shaderCode.length && braceCount > 0) {
+    if (shaderCode[i] === '{') braceCount++;
+    if (shaderCode[i] === '}') braceCount--;
+    i++;
+  }
+  const mainBody = shaderCode.substring(braceOpen + 1, i - 1).trim();
+  const returnBody = mainBody.replace(/gl_FragColor\s*=\s*/g, 'return ');
+  return `vec4 ${funcName}(vec3 vWorldPosition, vec3 vNormal, vec3 vViewDirection, float time) {\n${returnBody}\n}`;
+}
+async function loadAllElementShaders(symbols: string[]): Promise<{symbol: string, success: boolean, funcCode: string, utilityFunctions: string[]}[]> {
+  const results: {symbol: string, success: boolean, funcCode: string, utilityFunctions: string[]}[] = [];
+  for (const symbol of symbols) {
+    try {
+      const code = await loadShaderFile(`${symbol}.frag`);
+      const funcName = `get${symbol}Color`;
+      const funcCode = extractMainAsFunction(code, funcName);
+      const utilityFunctions = extractUtilityFunctions(code);
+      if (funcCode) {
+        results.push({ symbol, success: true, funcCode, utilityFunctions });
+    } else {
+        results.push({ symbol, success: false, funcCode: '', utilityFunctions: [] });
+      }
+    } catch (e) {
+      results.push({ symbol, success: false, funcCode: '', utilityFunctions: [] });
+    }
+  }
+  return results;
+}
+function buildUnifiedFragmentShader(symbols: string[], funcCodes: string[], utilityFunctions: string[][]): string {
+  const utilSet = new Set<string>();
+  for (const arr of utilityFunctions) {
+    for (const fn of arr) {
+      utilSet.add(fn.trim());
+    }
+  }
+  return `
+    precision highp float;
+    #define NUM_ELEMENTS ${symbols.length}
+    varying vec3 vWorldPosition;
+    varying vec3 vNormal;
+    varying vec3 vViewDirection;
+    uniform float time;
+    uniform int elementIndex;
+    ${Array.from(utilSet).join('\n\n')}
+    ${funcCodes.join('\n\n')}
+    void main() {
+      int idx = elementIndex;
+      vec4 color = vec4(1.0, 0.0, 1.0, 1.0);
+      ${symbols.map((s: string, i: number) => `if (idx == ${i}) color = get${s}Color(vWorldPosition, vNormal, vViewDirection, time);`).join(' else ')}
+      gl_FragColor = color;
+    }
+  `;
+}
+function buildVertexShader(): string {
+  return `
+    varying vec3 vWorldPosition;
+    varying vec3 vNormal;
+    varying vec3 vViewDirection;
+    void main() {
+      vWorldPosition = (modelMatrix * vec4(position, 1.0)).xyz;
+      vNormal = normalize(normalMatrix * normal);
+      vViewDirection = normalize(cameraPosition - vWorldPosition);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `;
 }

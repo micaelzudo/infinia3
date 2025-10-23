@@ -3,7 +3,7 @@ import { storageKeys } from './constants_debug';
 import { cleanupWelcomeScreen } from '../src/welcomeScreen';
 import * as THREE from 'three';
 import { SHARED_NOISE_SCALE } from './constants_debug';
-import { getPlanetCompositionInfo } from './modules/world/planetComposition';
+import { getPlanetComposition } from './terrainGenerationUtils/planetComposition.jsx';
 import type { NoiseLayers, Seed } from './types_debug';
 import type { TopElementsData } from './modules/types/renderingTypes';
 
@@ -186,7 +186,7 @@ export async function getPlanetGenerationParams(
         return null;
     }
 
-    const compInfo = getPlanetCompositionInfo(actualPlanetType);
+    const compInfo = getPlanetComposition(actualPlanetType);
     if (!compInfo || !compInfo.topElements) {
         console.error(`Could not get composition info for ${actualPlanetType}`);
         return null;

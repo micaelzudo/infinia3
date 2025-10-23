@@ -1,12 +1,19 @@
-// Nitrogen (N) - Godlike Vertex Shader
-varying vec3 vWorldPosition;
+// N.vert - Gaseous Non-Metal type element
 varying vec3 vNormal;
+varying vec3 vWorldPosition;
 varying vec3 vViewDirection;
 
 void main() {
+    // Calculate world position
     vec4 worldPosition = modelMatrix * vec4(position, 1.0);
     vWorldPosition = worldPosition.xyz;
-    vNormal = normalize(normalMatrix * normal);
+    
+    // Calculate world normal
+    vec3 objectNormal = normalize(normal);
+    vNormal = normalize(mat3(modelMatrix) * objectNormal);
+    
+    // Calculate view direction
     vViewDirection = normalize(cameraPosition - worldPosition.xyz);
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    
+    gl_Position = projectionMatrix * viewMatrix * worldPosition;
 }
