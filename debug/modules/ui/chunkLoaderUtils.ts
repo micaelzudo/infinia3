@@ -172,6 +172,8 @@ export function handleWorkerResult(
       );
       const mesh = new THREE.Mesh(geometry, material);
       mesh.name = `tp_chunk_${chunkKey}`;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       opts.tpLoadedChunks[chunkKey].mesh = mesh;
       opts.tpChunkMeshes[chunkKey] = mesh;
       opts.sceneRef.add(mesh);
@@ -285,6 +287,8 @@ export function generateLocalMesh(
     material.side = THREE.DoubleSide;
     const newMesh = new THREE.Mesh(geometry, material);
     newMesh.name = `tp_chunk_${chunkKey}`;
+    newMesh.castShadow = true;
+    newMesh.receiveShadow = true;
     opts.sceneRef.add(newMesh);
     opts.tpChunkMeshes[chunkKey] = newMesh;
     if (opts.tpLoadedChunks[chunkKey]) {
